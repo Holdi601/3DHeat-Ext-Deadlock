@@ -1,0 +1,175 @@
+"""The demo converter on made-up readings: positions, deaths and their credit, the table, the units, the document."""
+
+import json
+import math
+from pathlib import Path
+
+import pytest
+
+pa = pytest.importorskip("pyarrow")
+pq = pytest.importorskip("pyarrow.parquet")
+
+from heat3d_ext_deadlock import replay as r  # noqa: E402
+from heat3d_ext_deadlock.replay import Event  # noqa: E402
+
+
+def test_coord_and_origin():
+    assert r.coord(64, 100.0, 32768.0) == 64 * 512 - 32768 + 100.0
+    assert r.coord(None, 1.0, 32768.0) is None
+    # Heroes on the streets (z 0..1500) tell the origin; current builds 32768, early ones 16384.
+    assert r.pick_origin([32768 + 300.0] * 10) == 32768.0
+    assert r.pick_origin([16384 + 300.0] * 10) == 16384.0
+    assert r.pick_origin([]) == 32768.0
+
+
+def test_look():
+    x, y, z = r.look(90.0, 0.0)
+    assert (x, y, z) == pytest.approx((0.0, 1.0, 0.0), abs=1e-9)
+    x, y, z = r.look(0.0, 90.0)
+    assert z == pytest.approx(-1.0)
+    assert r.look(None) == (None, None, None)
+    assert r.look(math.nan) == (None, None, None)
+
+
+def test_ability_kind():
+    assert r.ability_kind("citadel_ability_chrono_pulse_grenade", 0) == "ability"
+    assert r.ability_kind("upgrade_withering_whip", 5) == "item"
+    assert r.ability_kind("citadel_ability_dash", 10) == "movement"
+    assert r.ability_kind("citadel_weapon_hornet", 7) == "weapon"
+    assert r.ability_kind("citadel_ability_something", 9) == "other"
+
+
+def test_clock():
+    at = r._clock({100: 0.0, 200: 10.0})
+    assert at(100) == 0.0
+    assert at(150) == pytest.approx(50 / 64)
+    assert at(200) == 10.0
+    assert at(36) == pytest.approx(-1.0)
+    assert r._clock({})(64) == 1.0
+
+
+class _Ctrl(dict):
+    pass
+
+
+def _reader():
+    """A reader as the parse leaves it: two players, a few samples, a death with damage before it."""
+    rd = r._Reader.__new__(r._Reader)
+    o = 32768.0
+    # (tick, slot, pawn, rawx, rawy, rawz, hp, mhp, level, yaw, pitch, team, extra)
+    rd.raw = []
+    for i in range(10):
+        t = 1000 + 8 * i
+        rd.raw.append((t, 0, 20, o + 100 + i, o - 200, o + 250, 500, 600, 3, 90.0, 0.0, 2, {"souls": 100.0 * i}))
+        rd.raw.append((t, 1, 21, o - 100, o + 200 - i, o + 260, 550, 600, 4, 270.0, 5.0, 3, {}))
+    rd.controllers = {
+        1: _Ctrl(m_iTeamNum=2, m_nHeroID=6, m_iszPlayerName="alpha", m_steamID=r.STEAM_ID_BASE + 5, m_iDeaths=1,
+                 m_iPlayerKills=0),
+        2: _Ctrl(m_iTeamNum=3, m_nHeroID=10, m_iszPlayerName="bravo", m_steamID=0, m_iDeaths=0, m_iPlayerKills=1),
+        3: _Ctrl(m_iTeamNum=1, m_iszPlayerName="SourceTV"),
+    }
+    rd.pawns = {20: None, 21: None}
+    rd.life = {20: 0, 21: 0}
+    rd.damage = {20: [(1040, 21, 120)]}
+    rd.kill_msgs = []
+    rd.boss_msgs = []
+    rd.events = [Event(1060, 0.0, "death", 20), Event(1070, 0.0, "chat", -(1 + 2), text="gg"),
+                 Event(1050, 0.0, "objective_kill", 21, o + 10, o + 20, o + 30, other="Walker", text="Amber")]
+    rd.unit_raw = [(1000, 300, "CNPC_Trooper", 2, o + 1, o + 2, o + 3, 100, 100, 45.0, None),
+                   (1064, 301, "CNPC_Boss_Tier2", 3, o, o, o, 0, 9000, None, 21)]
+    rd.clock = {1000: 0.0}
+    rd.match_id = 42
+    rd.winner = 3
+    rd.banned = [6]
+    rd.game_over = {"winning_team": 3}
+    rd.game_over_tick = 1100
+    rd.rejuv = {2: 0, 3: 1}
+    rd.messages = 7
+    return rd
+
+
+def test_assemble_places_credits_and_maps_slots():
+    rep = r.assemble(_reader(), Path("42-6895.dem"), 8.0)
+    assert rep.match_id == "42"
+    assert rep.info["cellOrigin"] == 32768.0
+    first = rep.samples[0]
+    assert (first.x, first.y, first.z) == (100.0, -200.0, 250.0)
+    names = {p["slot"]: p for p in rep.players}
+    assert set(names) == {0, 1}  # SourceTV (no team) is not a player
+    assert names[0]["heroName"] == "Abrams" and names[0]["figure"] == "deadlock-abrams"
+    assert names[0]["accountId"] == 5
+    death = next(e for e in rep.events if e.event == "death")
+    assert death.slot == 0 and death.other == "Paradox"
+    kill = next(e for e in rep.events if e.event == "kill")
+    assert kill.slot == 1 and kill.other == "Abrams"
+    chat = next(e for e in rep.events if e.event == "chat")
+    assert chat.slot == 1
+    obj = next(e for e in rep.events if e.event == "objective_kill")
+    assert obj.slot == 1 and (obj.x, obj.y, obj.z) == (10.0, 20.0, 30.0)
+    assert {e.event for e in rep.events} >= {"damage", "damaged"}
+    assert rep.info["winner"] == "Sapphire"
+    assert rep.info["bannedHeroes"] == [{"id": 6, "name": "Abrams"}]
+    assert rep.cross_check["deathsMatch"] == "2/2"
+    assert rep.units[1][4] == "Walker" and rep.units[1][12] == 1
+
+
+def test_kill_message_wins_over_damage():
+    rd = _reader()
+
+    class M:
+        entindex_victim = 20
+        entindex_attacker = 21
+        entindex_assisters = []
+
+    rd.damage = {}
+    rd.kill_msgs = [(1062, M())]
+    rep = r.assemble(rd, Path("x.dem"), 8.0)
+    assert next(e for e in rep.events if e.event == "death").other == "Paradox"
+
+
+def test_table_units_summary_and_write(tmp_path):
+    rep = r.assemble(_reader(), Path("42.dem"), 8.0)
+    t = r.table(rep)
+    hints = json.loads(t.schema.metadata[b"heat3d"])
+    assert hints["kind"] == "deadlock-demo" and hints["map"] == "dl_midtown"
+    assert hints["axes"]["flipY"] is True
+    names = t.column_names
+    assert names.index("figure") < names.index("hero")  # the figure name is tried first
+    rows = t.to_pylist()
+    assert [x["time"] for x in rows] == sorted(x["time"] for x in rows)
+    pos = [x for x in rows if x["event"] == "position"]
+    assert len(pos) == 20
+    death = next(x for x in rows if x["event"] == "death")
+    # A death without a place is put where the hero last stood.
+    assert death["x"] == pytest.approx(r.coord(0, 32768 + 100 + 7, 32768.0)) and death["player"] == "alpha"
+    after = [x for x in pos if x["slot"] == 0 and x["tick"] > 1060]
+    assert all(x["life"] == 2 for x in after)
+    u = r.units_table(rep)
+    assert u.num_rows == 2 and json.loads(u.schema.metadata[b"heat3d"])["kind"] == "deadlock-demo-units"
+    s = r.summary(rep)
+    assert s["format"] == "heat3d-deadlock-match" and s["winner"] == "Sapphire"
+    assert s["objectives"][0]["what"] == "Walker"
+    data, doc = r.write(rep, tmp_path)
+    assert pq.read_table(data).num_rows == t.num_rows
+    assert (tmp_path / "42.units.parquet").exists()
+    assert json.loads(doc.read_text(encoding="utf-8"))["match"] == "42"
+
+
+def test_id_from_name():
+    assert r._id_from_name(Path("123456789-6895.dem")) == "123456789"
+    assert r._id_from_name(Path("mine.dem")) == "mine"
+
+
+def test_brief_deaths_are_no_deaths():
+    ev = [Event(100, 0.0, "death", 20), Event(100 + 64 * 3, 0.0, "respawn", 20),
+          Event(500, 0.0, "death", 21), Event(500 + 64 * 25, 0.0, "respawn", 21), Event(4000, 0.0, "death", 20)]
+    r.brief(ev)
+    assert [e.event for e in ev] == ["vanish", "reappear", "death", "respawn", "death"]
+
+
+def test_cross_check_stops_at_the_end_of_the_game():
+    rep = r.assemble(_reader(), Path("42.dem"), 8.0)
+    late = Event(9000, 0.0, "death", 1)
+    rep.events.append(late)
+    assert r._cross_check(rep, 5000)["deathsMatch"] == "2/2"
+    assert r._cross_check(rep)["deathsMatch"] == "1/2"

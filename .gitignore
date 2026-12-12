@@ -1,0 +1,28 @@
+__pycache__/
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+
+# Levels built from a user's own game files, the game's own files, demos and the
+# tables made from them are the user's own, never part of this repository.
+*.glb
+*.gltf
+*.vpk
+*.vents
+*.vents_c
+*.vmdl_c
+*.vdata
+*.dem
+*.dem.bz2
+*.dem.part
+*.parquet
+*.match.json
+*.layouts.json
+.claude/
+*.jsonl
+
+# Source2Viewer is the user's own download, never part of this repository.
+*.exe
+*.dll
+Source2Viewer-CLI

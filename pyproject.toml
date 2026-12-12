@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "heat3d-ext-deadlock"
+version = "0.1.0"
+description = "Deadlock's map from your own install as a 3DHeat level, and Deadlock demos (.dem) as 3DHeat tables"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+dependencies = ["gem-dota>=0.14,<0.15", "numpy>=1.24", "pyarrow>=14", "protobuf>=4.21"]
+
+[project.optional-dependencies]
+test = ["pytest>=8.0"]
+
+[project.scripts]
+heat3d-deadlock = "heat3d_ext_deadlock.cli:main"
+
+[tool.setuptools]
+packages = ["heat3d_ext_deadlock"]
