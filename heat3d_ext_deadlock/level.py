@@ -46,6 +46,9 @@ GROUND = 0.7
 #: The play area, game units: the minimap spans -10752..10752 on both axes; heroes stand between about -1000 and 5000.
 PLAY_XY = 11500.0
 PLAY_Z = (-3000.0, 9000.0)
+#: The maps cut to that play area (their skybox scenery left out); any other map (the hideout) is kept whole,
+#: as its rooms lie elsewhere in the world.
+PLAY_AREA_MAPS = ("dl_midtown",)
 GENERATOR = "heat3d_ext_deadlock"
 #: Entities drawn with their model, by class, and the part each goes to.
 BUILDINGS = {
@@ -94,15 +97,18 @@ def in_play(points: np.ndarray, triangles: np.ndarray) -> np.ndarray:
     return (np.abs(c[:, 0]) <= PLAY_XY) & (np.abs(c[:, 1]) <= PLAY_XY) & (c[:, 2] >= PLAY_Z[0]) & (c[:, 2] <= PLAY_Z[1])
 
 
-def terrain_parts(meshes: list[tuple[str, np.ndarray, np.ndarray]]) -> dict[str, list[tuple[np.ndarray, np.ndarray]]]:
-    """The collision mesh as parts in the game's frame: `ground:<surface>` and `structure:<surface>`, play area only."""
+def terrain_parts(meshes: list[tuple[str, np.ndarray, np.ndarray]],
+                  clip: bool = True) -> dict[str, list[tuple[np.ndarray, np.ndarray]]]:
+    """The collision mesh as parts in the game's frame: `ground:<surface>` and `structure:<surface>`; with `clip`,
+    the play area only."""
     out: dict[str, list[tuple[np.ndarray, np.ndarray]]] = {}
     for node, gl, triangles in meshes:
         surface = surface_of(node)
         if surface is None or not len(triangles):
             continue
         game = to_game(gl)
-        triangles = triangles[in_play(game, triangles)]
+        if clip:
+            triangles = triangles[in_play(game, triangles)]
         if not len(triangles):
             continue
         up = _up(game, triangles)
@@ -173,9 +179,10 @@ def build(
     models: dict[str, tuple[np.ndarray, np.ndarray] | None],
     detail: float = 0.0,
     building_detail: float = 4.0,
+    clip: bool = True,
 ) -> Level:
     """The level from the physics export (glTF meshes), the map's entities and their models; parts sorted by name."""
-    grouped = terrain_parts(terrain)
+    grouped = terrain_parts(terrain, clip)
     thinned: dict[str, tuple[np.ndarray, np.ndarray]] = {}
     buildings = 0
     missing: set[str] = set()
@@ -263,7 +270,7 @@ def export_map(
                 if path.exists():
                     models[m] = model_mesh(glb.meshes(*glb.read(path)))
     say("building the level")
-    level = build(terrain, entities, models, detail=detail)
+    level = build(terrain, entities, models, detail=detail, clip=stem.lower() in PLAY_AREA_MAPS)
     if not level.parts:
         raise RuntimeError(f"{stem}'s collision mesh has nothing but invisible walls")
     Path(out).parent.mkdir(parents=True, exist_ok=True)

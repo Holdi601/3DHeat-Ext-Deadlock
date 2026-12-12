@@ -13,3 +13,11 @@
   game's scoreboard; everything else kept whole in sidecars. `list`: the
   install, its maps and the replays folder.
 - `tools/check_alignment.py`: do a demo's heroes stand on the level.
+- The standalone program `heat3d-deadlock` for Windows, Linux and macOS (no
+  Python needed): a window that finds Deadlock, lists its maps (`dl_midtown`,
+  `dl_hideout`; new ones after a game update marked), exports them with their
+  layouts into 3DHeat's levels folder and converts demos; `status`, `extract`,
+  `convert`, `info` and `--check` for scripts and the 3DHeat app. `info`: a
+  demo's map, length and game build from its first and last frames.
+- Maps other than `dl_midtown` are kept whole (the hideout's rooms lie outside
+  the match map's play area).

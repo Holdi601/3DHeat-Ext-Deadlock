@@ -3,189 +3,73 @@ title: Home
 nav_order: 1
 ---
 
-# 3DHeat Deadlock: Deadlock's map and demos for 3DHeat
+# 3DHeat Deadlock
 
-**What is it?** This tool reads Deadlock from your own install and writes two
-things the [3DHeat](https://github.com/Holdi601/3DHeat) viewer opens:
+**What is it?** One program for Deadlock in the [3DHeat](https://github.com/Holdi601/3DHeat) viewer
+([documentation](https://holdi601.github.io/3DHeat/)). It turns Deadlock's maps, read from **your own
+install**, into 3D levels - models of the map you can fly over: the streets, buildings, walls, props and
+the Shrines, with a layout file naming every Walker, Base Guardian, Shrine, Patron, base sentry, the
+Mid-Boss pit, the shops and the spawns. And it reads Deadlock demos (`.dem`, the game's replay downloads)
+into tables: every hero's track, who played it, and what happened where - kills, deaths, objectives,
+abilities, shots, souls, item buys, pings.
 
-- the map (`dl_midtown`) as a 3D level: streets, buildings, walls, props and
-  the Shrines, with a layout file naming every Walker, Base Guardian, Shrine,
-  Patron, base sentry, the Mid-Boss pit, the shops and the spawns;
-- demos (`.dem`, the game's replay downloads) as tables: every hero's track,
-  who played it, and what happened where - kills, deaths, objectives,
-  abilities, shots, souls, item buys, pings.
+**Why would I use it?** To see a Deadlock match - yours or any you have the demo of - as a heatmap and a
+replay on the game's own map in 3D: where a hero spent the game, where the fights were, which lanes were
+pushed.
 
-**Why would I use it?** To see a Deadlock match - yours or any you have the
-demo of - as a heatmap and a replay on the map in 3DHeat: where a hero spent
-the game, where fights happened, which lanes were pushed.
+**Example:** `heat3d-deadlock level -o levels/deadlock/dl_midtown.glb` -> the match map as a level, in the
+units and axes of the Deadlock tables: no placing or scaling in the viewer.
+`heat3d-deadlock convert 123456789.dem -o tables` -> `tables/123456789.parquet`, the table to open in the
+viewer, with the match and the side tables beside it.
 
-**Example:**
+**Its own project:** each game reader is its own small project with its own licence file, releases and
+issue tracker, so it can be installed, updated and maintained on its own, without affecting the viewer or
+the other tools. The levels and tables it writes stay on your machine.
 
-```bash
-heat3d-deadlock level -o levels/deadlock/dl_midtown.glb
-heat3d-deadlock layouts -o levels/deadlock
-heat3d-deadlock convert 123456789.dem -o tables
-```
+## The standalone program (no Python needed)
 
-Each game reader is its own small project with its own licence file, releases
-and issue tracker, so it can be installed, updated and maintained on its own,
-without affecting the viewer or the other tools. The levels and tables it
-writes stay on your machine; this repository holds no game file, no level, no
-demo and no table made from one.
+Each [release](https://github.com/Holdi601/3DHeat-Ext-Deadlock/releases/latest) has a ready-to-run program
+for Windows (`heat3d-deadlock-<version>-windows-x64.zip`), Linux (`...-linux-x64.tar.gz`, also for Steam
+Deck) and macOS (`...-macos-arm64.tar.gz`), with a `SHA256SUMS` file to check the download. Unpack it
+anywhere and start `heat3d-deadlock` (on macOS the first start may need *Open* from the right-click menu,
+as the program is not notarised). Unzip Source2Viewer's CLI next to it for the maps (demos do not need it).
+Without arguments it opens a window that finds Deadlock, shows the maps (new ones after a game update
+marked), exports the ones you pick into 3DHeat's levels folder and converts demos. The 3DHeat app's
+Extractors panel installs, updates and starts it for you.
 
-## Quick start
+The same program runs every command: `heat3d-deadlock list`, `heat3d-deadlock level ...`, and for scripts
+the [program's own commands](program.md): `status`, `extract`, `convert`, `info`, `--check`.
 
-You need: Windows or Linux, [Python](https://www.python.org/downloads/) 3.10 or
-later, Deadlock installed through Steam, and for the level
-[Source2Viewer's command line build](https://github.com/ValveResourceFormat/ValveResourceFormat/releases)
-(`Source2Viewer-CLI`), which reads the game's map files.
+## Quick start with Python
 
-1. Install the tool (it also installs gem-dota, the Source 2 demo reader it
-   reads demos through):
-
-   ```bash
-   python -m pip install https://github.com/Holdi601/3DHeat-Ext-Deadlock/archive/refs/tags/v0.1.0.zip
-   ```
-
-2. See what it finds:
-
-   ```bash
-   heat3d-deadlock list
-   ```
-
-   It prints the install, its build, the maps and the replays folder.
-   Deadlock outside your Steam libraries: add `--game "<...>\Deadlock"`.
-3. The map as a level and its layout, into the viewer's levels folder
-   (`<levels>\deadlock\`, where the viewer finds them by the table's map name):
-
-   ```bash
-   heat3d-deadlock level -o "<levels>\deadlock\dl_midtown.glb"
-   heat3d-deadlock layouts -o "<levels>\deadlock"
-   ```
-
-   The level takes a minute or two and about 250 MB.
-4. Demos: in Deadlock, open a match in your match history and download its
-   replay; it lands in `...\Deadlock\game\citadel\replays\`. Then
-
-   ```bash
-   heat3d-deadlock convert -o tables              # every demo in the replays folder
-   heat3d-deadlock convert 123456789.dem -o tables # one demo
-   ```
-
-   A 25-minute match takes about ten minutes; with
-   `--no-sidecars` (no packets, entities and strings side tables) about four.
-5. Open `tables\<match>.parquet` in the viewer (**Source -> Files...**, or drop
-   it on the Source panel). The level under it loads by itself when it is in
-   the levels folder.
-
-When a new release is out, the tool says so when it starts and offers to
-update itself (`python -m heat3d_ext_deadlock.update` does the same).
-
-## Commands
-
-| Command | Does |
-|---|---|
-| `list [--game FOLDER]` | where Deadlock and Source2Viewer's CLI are, the maps and the replays saved |
-| `level [MAP] -o FILE.glb` | the map as a level: ground, walls, props, glass, foliage and the Shrines |
-| `layouts [MAP] -o FILE-or-FOLDER` | objectives and spawns of both teams as `<map>.layouts.json` |
-| `convert [DEMO or FOLDER ...] -o OUT` | each demo as tables in `OUT`; without a demo, every one in the replays folder |
-
-| Option | Does |
-|---|---|
-| `--game FOLDER` | the Deadlock folder or its `game/citadel`, when it is in no Steam library |
-| `--source2viewer FILE` | Source2Viewer-CLI's path (else `HEAT3D_SOURCE2VIEWER`, `PATH`, the current folder) |
-| `--detail N` (`level`) | merge the walls' and props' points within N game units (default 0: every triangle kept) |
-| `--hz N` (`convert`) | hero samples a second (default 8: every eighth tick) |
-| `--no-sidecars` (`convert`) | skip the packets, entities and strings side tables |
-
-Exit status: 0 done; 1 something failed; 2 nothing to read - no install, no
-such map, no Source2Viewer CLI, no demo, a file that is not a Source 2 demo,
-or the tool's dependencies not installed. The message says which.
-
-## What comes out
-
-**The level** (`dl_midtown.glb`): the map's collision geometry - what heroes
-walk on and bump into - in game units, drawn in the viewer's frame (X, Z up,
--Y), split into parts by surface: `ground:*` (faces turned up) and
-`structure:*` (walls) for the world, props, foliage, glass and the Shrines.
-Invisible walls and the sky are left out. No textures: the other Source 2
-map tools of 3DHeat draw shapes too. The `.layouts.json` beside it names the
-objectives and spawns, by team and lane.
-
-**The tables**, per demo, named by its match id:
-
-- `<match>.parquet`: every hero 8 times a second (`position` rows: place,
-  facing, health, level, souls, kills, deaths, assists, last hits, denies,
-  damage) and every event where it happened: `death` (with the killer's hero
-  in `other`), `kill`, `assist`, `respawn`, `objective_kill` (Guardian,
-  Walker, Base Guardian, Shrine, Patron, base sentry, Mid-Boss),
-  `patron_phase`, `mid_boss_spawn`, `ability` (each cast: the ability's game
-  name in `text`, what it is in `other`), `shot` (each bullet, with its
-  direction: tracers), `damage` / `damaged` between heroes, `souls`,
-  `item_buy`, `item_sell`, `upgrade`, `chat`, `ping`, `map_line`. Columns:
-  `match`, `map`, `time` (the game clock, seconds), `tick`, `event`, `slot`,
-  `player`, `figure`, `hero`, `team` (Amber or Sapphire), `life`, `x`, `y`,
-  `z`, `health`, `maxHealth`, `level`, `other`, `value`, `text`, `dirX..Z`
-  and the hero's numbers.
-- `<match>.units.parquet`: every other unit once a second - troopers,
-  neutrals, the objectives (with the lane Guardians, which only demos have),
-  summons.
-- `<match>.match.json`: the match - teams, winner, every player's line
-  (name, hero, lane, souls, kills, deaths, assists, damage), deaths and
-  objectives, and a self-check: the deaths and kills counted from the stream
-  against the game's own scoreboard, and where every kind of thing the demo
-  holds went.
-- `<match>.packets.parquet`, `.entities.parquet`, `.strings.parquet`:
-  everything else the demo holds, kept whole (every network message with what
-  its protobuf says, every entity property change, every string table entry).
-
-Positions are Deadlock's world units (an inch): x, y level, z up; a demo's
-heroes stand on the level the `level` command writes - checked with
-`tools/check_alignment.py <level.glb> <match.parquet>`, which looks straight
-down from each sampled hero for the level's ground.
-
-## Completeness
-
-What the converter reads from a demo, and what it does not:
-
-| Thing | Read | How |
-|---|---|---|
-| Heroes' places, facing, health, level | yes | the hero entities, 8 times a second |
-| Players' names, heroes, teams, lanes, scoreboard | yes | the player controllers |
-| Deaths and respawns | yes | the heroes' life state |
-| Kills and assists | yes | the game's kill message where the demo has one, else the hero damage in the 15 s before |
-| Objectives (Guardians to Patron, Shrines, Mid-Boss) | yes | the objective entities falling; the game's boss kill message for the killer |
-| Abilities and active items | yes | the ability entities' cast times |
-| Shots | yes | the game's bullet messages |
-| Souls, items, upgrades, chat, pings, map lines | yes | the game's own messages |
-| Other units | yes | once a second |
-| Everything else | kept whole | the sidecars |
-
-Deadlock's demos are read with [gem-dota](https://github.com/whanyu1212/gem-dota)
-(MIT), a Source 2 demo reader written for Dota 2; `source2.py` sets the few
-things that differ for Deadlock. The game's own message definitions
-(`citadel_schema.py`) are generated from the published protobuf definitions
-by `tools/gen_citadel_schema.py`.
-
-## Install from a checkout
+You need Python 3.10 or later, Deadlock installed through Steam, and for the maps Source2Viewer's command
+line ([Before you start](before-you-start.md) walks through all three). One command installs the tool:
 
 ```bash
-git clone https://github.com/Holdi601/3DHeat-Ext-Deadlock
-cd 3DHeat-Ext-Deadlock
-python -m pip install -e .[test]
-python -m pytest
+python -m pip install https://github.com/Holdi601/3DHeat-Ext-Deadlock/archive/refs/tags/v0.1.0.zip
+heat3d-deadlock list                                          # the install, its maps and replays folder
+heat3d-deadlock level -o "<levels>\deadlock\dl_midtown.glb"   # the match map as a level
+heat3d-deadlock layouts -o "<levels>\deadlock"                # its objectives and spawns
+heat3d-deadlock convert -o tables                             # every demo in the replays folder
 ```
 
-The tests run on made-up data only: no game file and no demo is part of this
-repository.
+`<levels>` is the viewer's levels folder, where it finds a level by the table's map name. Then open
+`tables\<match>.parquet` in the viewer (**Source -> Files...**, or drop it on the Source panel); the level
+under it loads by itself.
 
-## Terms
+When a new release is out, the tool says so when it starts and offers to update itself
+(`python -m heat3d_ext_deadlock.update` does the same).
 
-3DHeat Deadlock is not affiliated with or endorsed by Valve. Deadlock and
-related names and trademarks belong to their owners. The tool reads files on
-your machine - the game's installed files and demo files - and talks to no
-server except GitHub, for its own release check.
+## Pages
 
-## Licence
-
-MIT ([`LICENSE`](LICENSE)). Third-party software it uses: [`LICENSES.md`](LICENSES.md).
+| Page | What it covers |
+|---|---|
+| [Before you start](before-you-start.md) | Python, Source2Viewer, a terminal, a first run |
+| [Finding things: list](list.md) | where Deadlock, its maps, its replays and Source2Viewer's CLI are found |
+| [Building a level: level](level.md) | the map as a level: options, parts, how it was checked |
+| [Objectives and spawns: layouts](layouts.md) | the layout file beside the level |
+| [Converting demos: convert](convert.md) | demos as tables: options, every file and event, how it was checked |
+| [The program: status, extract, info](program.md) | the standalone program's own commands, for the window and scripts |
+| [Command reference](cli-reference.md) | every option, generated from the code |
+| [Terms and licence](terms.md) | the game's files, Source2Viewer's and gem-dota's licences |
+| [Maintaining](maintaining.md) | game updates, checks, tests |

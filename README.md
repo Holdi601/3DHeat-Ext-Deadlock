@@ -3,9 +3,10 @@
 **What is it?** This tool reads Deadlock from your own install and writes two
 things the [3DHeat](https://github.com/Holdi601/3DHeat) viewer opens:
 
-- the map (`dl_midtown`) as a 3D level: streets, buildings, walls, props and
-  the Shrines, with a layout file naming every Walker, Base Guardian, Shrine,
-  Patron, base sentry, the Mid-Boss pit, the shops and the spawns;
+- the maps (`dl_midtown`, where every match is played, and `dl_hideout`) as
+  3D levels: streets, buildings, walls, props and the Shrines, with a layout
+  file naming every Walker, Base Guardian, Shrine, Patron, base sentry, the
+  Mid-Boss pit, the shops and the spawns;
 - demos (`.dem`, the game's replay downloads) as tables: every hero's track,
   who played it, and what happened where - kills, deaths, objectives,
   abilities, shots, souls, item buys, pings.
@@ -28,9 +29,25 @@ without affecting the viewer or the other tools. The levels and tables it
 writes stay on your machine; this repository holds no game file, no level, no
 demo and no table made from one.
 
-## Quick start
+Documentation, a page per command: **[holdi601.github.io/3DHeat-Ext-Deadlock](https://holdi601.github.io/3DHeat-Ext-Deadlock/)**.
 
-You need: Windows or Linux, [Python](https://www.python.org/downloads/) 3.10 or
+## The standalone program (no Python needed)
+
+Each [release](https://github.com/Holdi601/3DHeat-Ext-Deadlock/releases/latest)
+has a ready-to-run program for Windows (`heat3d-deadlock-<version>-windows-x64.zip`),
+Linux (`...-linux-x64.tar.gz`, also for Steam Deck) and macOS
+(`...-macos-arm64.tar.gz`), with a `SHA256SUMS` file to check the download.
+Unpack it anywhere and start `heat3d-deadlock`: a window finds Deadlock, shows
+its maps (new ones after a game update marked), exports the ones you pick into
+3DHeat's levels folder and converts demos. Unzip Source2Viewer's CLI next to it
+for the maps. The 3DHeat app's Extractors panel installs, updates and starts it
+for you. The same program runs every command below, and for scripts
+`status`, `extract`, `convert`, `info` and `--check`
+([The program](https://holdi601.github.io/3DHeat-Ext-Deadlock/program.html)).
+
+## Quick start with Python
+
+You need: Windows, Linux or macOS, [Python](https://www.python.org/downloads/) 3.10 or
 later, Deadlock installed through Steam, and for the level
 [Source2Viewer's command line build](https://github.com/ValveResourceFormat/ValveResourceFormat/releases)
 (`Source2Viewer-CLI`), which reads the game's map files.
@@ -99,11 +116,12 @@ or the tool's dependencies not installed. The message says which.
 
 ## What comes out
 
-**The level** (`dl_midtown.glb`): the map's collision geometry - what heroes
+**The level** (`dl_midtown.glb`, `dl_hideout.glb`): the map's collision geometry - what heroes
 walk on and bump into - in game units, drawn in the viewer's frame (X, Z up,
 -Y), split into parts by surface: `ground:*` (faces turned up) and
 `structure:*` (walls) for the world, props, foliage, glass and the Shrines.
-Invisible walls and the sky are left out. No textures: the other Source 2
+Invisible walls and the sky are left out, and on `dl_midtown` the skybox
+scenery outside the play area. No textures: the other Source 2
 map tools of 3DHeat draw shapes too. The `.layouts.json` beside it names the
 objectives and spawns, by team and lane.
 

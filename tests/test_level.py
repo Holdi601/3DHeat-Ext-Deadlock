@@ -55,3 +55,13 @@ def test_cluster_merges_close_points():
     cp, ct = level.cluster(p, t, 8.0)
     assert len(ct) == 1 and len(cp) == 3
     assert level.cluster(p, t, 0)[1] is t
+
+
+def test_only_the_match_map_is_cut_to_the_play_area():
+    """The hideout's rooms lie outside midtown's play area: a map other than dl_midtown is kept whole."""
+    far = _gl([[50000, 0, 0], [50100, 0, 0], [50000, 100, 0]])
+    tri = np.array([[0, 1, 2]])
+    assert level.build([("physics_group_foliage", far, tri)], [], {}).parts == []
+    kept = level.build([("physics_group_foliage", far, tri)], [], {}, clip=False).parts
+    assert [n for n, _, _ in kept] == ["ground:world"]
+    assert "dl_midtown" in level.PLAY_AREA_MAPS and "dl_hideout" not in level.PLAY_AREA_MAPS

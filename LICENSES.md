@@ -1,7 +1,7 @@
 # Third-party licences
 
 This tool is MIT licensed ([`LICENSE`](LICENSE)). What it uses, and under which
-licence; each package's own source is what counts, not this file.
+licence (the standalone program bundles the dependencies below); each package's own source is what counts, not this file.
 
 | Software | Licence | How it is used |
 |---|---|---|
@@ -11,6 +11,8 @@ licence; each package's own source is what counts, not this file.
 | numpy | BSD-3-Clause | a dependency, installed by pip |
 | pyarrow | Apache-2.0 | a dependency, installed by pip: writing Parquet |
 | Source2Viewer (ValveResourceFormat) | MIT | not shipped: the user's own download, run as a separate program to read the map files |
+| PyInstaller | GPL-2.0 with its bootloader exception | builds the standalone program; the bootloader exception allows shipping the program under its own licence |
+| Python, Tcl/Tk | PSF-2.0, Tcl/Tk licence | bundled in the standalone program (the window is Tkinter) |
 | pytest | MIT | development only: the tests |
 
 `heat3d_ext_deadlock/citadel_schema.py` lists the fields of the game's network

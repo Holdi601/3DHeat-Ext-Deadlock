@@ -1,0 +1,10 @@
+{
+  "spec": "heat3d_ext_deadlock.standalone_spec",
+  "collect": ["gem"],
+  "collect_submodules": ["numpy", "pyarrow", "google.protobuf"],
+  "platforms": {
+    "windows-x64": {"build": true, "tested": true, "note": "map, layouts and demos; CI builds and smoke-runs, the map and a demo checked on a real install; maps need Source2Viewer-CLI"},
+    "linux-x64": {"build": true, "tested": false, "note": "native and flatpak Steam installs (Steam Deck too) found; CI builds and smoke-runs; maps need Source2Viewer-CLI for Linux"},
+    "macos-arm64": {"build": true, "tested": false, "note": "Steam installs found; CI builds and smoke-runs; maps need Source2Viewer-CLI for macOS"}
+  }
+}

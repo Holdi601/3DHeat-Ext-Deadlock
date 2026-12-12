@@ -1,0 +1,102 @@
+{
+  "format": "3dheat-plugin",
+  "version": 1,
+  "id": "deadlock",
+  "name": "Deadlock",
+  "kind": "game",
+  "what": "Your demos hero by hero, on the map of your install",
+  "games": [
+    {
+      "id": "deadlock",
+      "name": "Deadlock"
+    }
+  ],
+  "platforms": [
+    "windows-x64",
+    "linux-x64",
+    "macos-arm64"
+  ],
+  "icon": "icon-64.png",
+  "programs": [
+    {
+      "id": "heat3d-deadlock",
+      "repo": "Holdi601/3DHeat-Ext-Deadlock",
+      "verbs": {
+        "check": [
+          "--check",
+          "--json"
+        ],
+        "status": [
+          "status",
+          "--json"
+        ],
+        "extract": [
+          "extract",
+          "{maps}",
+          "--progress-json"
+        ],
+        "convert": [
+          "convert",
+          "{input}",
+          "-o",
+          "{out}"
+        ],
+        "info": [
+          "info",
+          "--json",
+          "{input}"
+        ]
+      }
+    }
+  ],
+  "capabilities": {
+    "maps": {
+      "program": "heat3d-deadlock"
+    },
+    "replays": {
+      "program": "heat3d-deadlock"
+    }
+  },
+  "replays": [
+    {
+      "game": "deadlock",
+      "format": "dem",
+      "patterns": [
+        "*.dem"
+      ],
+      "folders": [
+        "{steam:Deadlock}/game/citadel/replays"
+      ],
+      "converter": {
+        "names": [
+          "heat3d-deadlock"
+        ],
+        "output": "parquet"
+      }
+    }
+  ],
+  "newContent": {
+    "verb": "status",
+    "everyHours": 6,
+    "whileGameClosed": true,
+    "autoExtract": [
+      "new"
+    ]
+  },
+  "requirements": [
+    {
+      "id": "game",
+      "label": "The game installed on this computer",
+      "auto": false
+    }
+  ],
+  "detect": {
+    "steam": [
+      "Deadlock"
+    ],
+    "processes": [
+      "deadlock.exe",
+      "deadlock"
+    ]
+  }
+}
