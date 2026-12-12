@@ -67,7 +67,7 @@ later, Deadlock installed through Steam, and for the level
    heat3d-deadlock convert 123456789.dem -o tables # one demo
    ```
 
-   A 25-minute match takes about ten minutes and 1.5 GB of memory; with
+   A 25-minute match takes about ten minutes; with
    `--no-sidecars` (no packets, entities and strings side tables) about four.
 5. Open `tables\<match>.parquet` in the viewer (**Source -> Files...**, or drop
    it on the Source panel). The level under it loads by itself when it is in
