@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0
+
+- `crouch`, `airborne` and `zipline` columns: whether a hero is ducked, has no
+  ground under the feet, or rides a zip line, from the demo's own pawn state,
+  in the columns every 3DHeat converter shares. The figures crouch and jump by
+  them. A demo converted before has none; convert it again.
+
 ## 0.1.0
 
 - First version. `level`: Deadlock's map (`dl_midtown`) from your own install

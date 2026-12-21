@@ -45,8 +45,10 @@ open a match in your match history and click **Download Replay**; it lands in
 **Columns** of `<match>.parquet`: `match`, `map`, `time` (the game clock, seconds; negative before the
 start, standing while paused), `tick`, `event`, `slot`, `player`, `figure` (the hero's 3DHeat figure),
 `hero`, `team` (Amber or Sapphire), `life`, `x`, `y`, `z`, `health`, `maxHealth`, `level`, `other`,
-`value`, `text`, `dirX..Z` and the hero's numbers (souls, kills, deaths, assists, last hits, denies,
-damage). The [command reference](cli-reference.md#output) lists them from the code.
+`value`, `text`, `dirX..Z`, the hero's numbers (souls, kills, deaths, assists, last hits, denies,
+damage), and how the hero moves: `crouch` (1 while ducked or sliding), `airborne` (1 with no ground
+under the feet), `zipline` (1 while riding one, which is not `airborne`). 3DHeat's figures crouch and
+jump by them ([the columns every game shares](https://github.com/Holdi601/3DHeat/blob/main/docs/stances.md)). The [command reference](cli-reference.md#output) lists them from the code.
 
 **Events:**
 

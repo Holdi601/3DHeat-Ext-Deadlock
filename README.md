@@ -56,7 +56,7 @@ later, Deadlock installed through Steam, and for the level
    reads demos through):
 
    ```bash
-   python -m pip install https://github.com/Holdi601/3DHeat-Ext-Deadlock/archive/refs/tags/v0.1.0.zip
+   python -m pip install https://github.com/Holdi601/3DHeat-Ext-Deadlock/archive/refs/tags/v0.2.0.zip
    ```
 
 2. See what it finds:
@@ -138,8 +138,8 @@ objectives and spawns, by team and lane.
   `item_buy`, `item_sell`, `upgrade`, `chat`, `ping`, `map_line`. Columns:
   `match`, `map`, `time` (the game clock, seconds), `tick`, `event`, `slot`,
   `player`, `figure`, `hero`, `team` (Amber or Sapphire), `life`, `x`, `y`,
-  `z`, `health`, `maxHealth`, `level`, `other`, `value`, `text`, `dirX..Z`
-  and the hero's numbers.
+  `z`, `health`, `maxHealth`, `level`, `other`, `value`, `text`, `dirX..Z`,
+  the hero's numbers, and `crouch`, `airborne`, `zipline` (1 while so).
 - `<match>.units.parquet`: every other unit once a second - troopers,
   neutrals, the objectives (with the lane Guardians, which only demos have),
   summons.

@@ -129,7 +129,7 @@ SPEC = Spec(
     games=[GameSpec(
         key="deadlock", label="Deadlock", find=_find, subdir="deadlock", build=_build,
         maps=_maps, extract=_extract, existing_outputs=_existing,
-        output_version="0.1.0",
+        output_version="0.2.0",
         platforms=("windows-x64", "linux-x64", "macos-arm64"),
     )],
     checks=_checks,

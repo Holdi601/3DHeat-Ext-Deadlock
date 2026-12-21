@@ -103,6 +103,7 @@ PAWN_FIELDS = (
     "CBodyComponent.m_cellX", "CBodyComponent.m_cellY", "CBodyComponent.m_cellZ",
     "CBodyComponent.m_vecX", "CBodyComponent.m_vecY", "CBodyComponent.m_vecZ",
     "m_angEyeAngles", "m_iHealth", "m_iMaxHealth", "m_lifeState", "m_iTeamNum", "m_nLevel", "m_nHeroID",
+    "m_pMovementServices.m_bDucked", "m_fFlags", "m_eZipLineLaneColor",
 )  # fmt: skip
 CONTROLLER_FIELDS = {
     "souls": "m_iGoldNetWorth", "unspentSouls": "m_iGold", "kills": "m_iPlayerKills", "deaths": "m_iDeaths",
@@ -111,7 +112,19 @@ CONTROLLER_FIELDS = {
     "abilityPoints": "m_iAPNetWorth", "killStreak": "m_iKillStreak",
 }  # fmt: skip
 #: The hero state's columns in the table after the fixed ones (numbers).
-STATE_COLUMNS = ("pitch", *CONTROLLER_FIELDS)
+STATE_COLUMNS = ("pitch", *CONTROLLER_FIELDS, "crouch", "airborne", "zipline")
+#: The pawn's flag bit for standing on something (`m_fFlags`, as in every Source game).
+ON_GROUND = 1
+
+
+def posture(ducked: Any, flags: Any, zip_lane: Any) -> dict[str, float | None]:
+    """Crouched, in the air, riding a zip line: 1 or 0 each, None where the demo does not say.
+
+    A rider hangs on the line and touches no ground either; that is not a jump, so it is no `airborne` row.
+    """
+    riding = None if zip_lane is None else float(bool(zip_lane))
+    air = None if flags is None else float(not int(flags) & ON_GROUND and not riding)
+    return {"crouch": None if ducked is None else float(bool(ducked)), "airborne": air, "zipline": riding}
 
 
 @dataclass
@@ -473,6 +486,7 @@ class _Reader:
                 slot = c.get_index() - 1
                 for k, (name, _) in enumerate(CONTROLLER_FIELDS.items()):
                     extra[name] = c._get_resolved(cf[k])
+            extra.update(posture(g(f[13]), g(f[14]), g(f[15])))
             self.raw.append((tick, slot, idx, cx * CELL + vx, cy * CELL + vy, cz * CELL + vz, g(f[7]), g(f[8]), g(f[11]),
                              ang[1], ang[0], g(f[10]), extra))
         if tick - self.last_unit_tick >= TICK_RATE:
@@ -806,7 +820,8 @@ HINTS = {
         "x": "x", "y": "y", "z": "z", "time": "time", "timeUnit": "seconds",
         "personId": "player", "teamId": "team", "sessionId": "life",
         "lookMode": "vector", "dirX": "dirX", "dirY": "dirY", "dirZ": "dirZ",
-        "extra": ["event", "hero", "figure", "other", "health", "level", "match", "value", "text", "souls"],
+        "extra": ["event", "hero", "figure", "other", "health", "level", "match", "value", "text", "souls",
+                  "crouch", "airborne"],
     },
 }  # fmt: skip
 

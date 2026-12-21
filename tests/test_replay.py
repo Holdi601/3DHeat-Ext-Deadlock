@@ -155,6 +155,30 @@ def test_table_units_summary_and_write(tmp_path):
     assert json.loads(doc.read_text(encoding="utf-8"))["match"] == "42"
 
 
+def test_posture_words():
+    # (ducked, the pawn's flags, the zip line's colour) -> crouch, airborne, zipline
+    assert r.posture(False, 65665, 0) == {"crouch": 0.0, "airborne": 0.0, "zipline": 0.0}
+    assert r.posture(True, 65667, 0) == {"crouch": 1.0, "airborne": 0.0, "zipline": 0.0}
+    assert r.posture(False, 65664, 0)["airborne"] == 1.0
+    # On the line the feet touch nothing either: riding, not jumping.
+    assert r.posture(False, 65664, 4) == {"crouch": 0.0, "airborne": 0.0, "zipline": 1.0}
+    assert r.posture(None, None, None) == {"crouch": None, "airborne": None, "zipline": None}
+
+
+def test_the_table_carries_the_posture():
+    rd = _reader()
+    for i, row in enumerate(rd.raw):
+        if row[1] == 0:
+            row[12].update(r.posture(i >= 10, 65664 if i < 4 else 65665, 0))
+    t = r.table(r.assemble(rd, Path("42.dem"), 8.0))
+    assert {"crouch", "airborne"} <= set(json.loads(t.schema.metadata[b"heat3d"])["columns"]["extra"])
+    rows = [x for x in t.to_pylist() if x["event"] == "position"]
+    mine = [x for x in rows if x["slot"] == 0]
+    assert [x["crouch"] for x in mine] == [0.0] * 5 + [1.0] * 5
+    assert [x["airborne"] for x in mine] == [1.0] * 2 + [0.0] * 8
+    assert all(x["crouch"] is None for x in rows if x["slot"] == 1)  # not said is not "standing"
+
+
 def test_id_from_name():
     assert r._id_from_name(Path("123456789-6895.dem")) == "123456789"
     assert r._id_from_name(Path("mine.dem")) == "mine"

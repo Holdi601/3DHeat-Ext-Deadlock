@@ -120,7 +120,7 @@ options:
 
 ### `<match>.parquet`
 
-`time`, `tick`, `event`, `slot`, `player`, `figure`, `hero`, `team`, `life`, `x`, `y`, `z`, `health`, `maxHealth`, `level`, `other`, `value`, `text`, `dirX`, `dirY`, `dirZ`, `pitch`, `souls`, `unspentSouls`, `kills`, `deaths`, `assists`, `lastHits`, `denies`, `heroDamage`, `heroHealing`, `selfHealing`, `objectiveDamage`, `abilityPoints`, `killStreak`.
+`time`, `tick`, `event`, `slot`, `player`, `figure`, `hero`, `team`, `life`, `x`, `y`, `z`, `health`, `maxHealth`, `level`, `other`, `value`, `text`, `dirX`, `dirY`, `dirZ`, `pitch`, `souls`, `unspentSouls`, `kills`, `deaths`, `assists`, `lastHits`, `denies`, `heroDamage`, `heroHealing`, `selfHealing`, `objectiveDamage`, `abilityPoints`, `killStreak`, `crouch`, `airborne`, `zipline`.
 
 Footer `heat3d` hints: kind `deadlock-demo`, axes {'up': 'z', 'flipX': False, 'flipY': True, 'flipZ': False, 'scale': 1}, entity size 32.
 

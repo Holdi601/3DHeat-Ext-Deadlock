@@ -46,7 +46,7 @@ You need Python 3.10 or later, Deadlock installed through Steam, and for the map
 line ([Before you start](before-you-start.md) walks through all three). One command installs the tool:
 
 ```bash
-python -m pip install https://github.com/Holdi601/3DHeat-Ext-Deadlock/archive/refs/tags/v0.1.0.zip
+python -m pip install https://github.com/Holdi601/3DHeat-Ext-Deadlock/archive/refs/tags/v0.2.0.zip
 heat3d-deadlock list                                          # the install, its maps and replays folder
 heat3d-deadlock level -o "<levels>\deadlock\dl_midtown.glb"   # the match map as a level
 heat3d-deadlock layouts -o "<levels>\deadlock"                # its objectives and spawns
