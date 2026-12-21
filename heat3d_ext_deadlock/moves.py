@@ -22,6 +22,22 @@ STATES: dict[str, tuple[tuple[str, ...], bool]] = {
     "climb": (("rope_climb_idle",), True),
     "death": (("death_idle_01", "death_idle_02", "death", "death_run_01", "death_in_air"), False),
 }
+#: What every hero does through a shared ability the demo records as a cast (a jump, a dash, a melee): the slot it is
+#: bound to -> the game's animations for it, the first the hero has. Played as `cast:<the ability's id>`.
+BY_SLOT: dict[str, tuple[str, ...]] = {
+    "ESlot_Weapon_Melee": ("melee_quick_1", "melee_start"),
+    "ESlot_Ability_Jump": ("jump_ground", "jump_start"),
+    "ESlot_Ability_Mantle": ("mantle_64", "mantle_96", "mantle_32"),
+    "ESlot_Ability_Slide": ("slide_loop",),
+    "ESlot_Ability_ZipLine": ("zipline_attached_start", "zipline_attached_loop"),
+    "ESlot_Ability_ZipLineBoost": ("zipline_attached_boosted_loop", "zipline_boosted_loop"),
+    "ESlot_Ability_ClimbRope": ("rope_climb_up", "rope_climb_idle"),
+}
+#: The innate slots hold different abilities over time: these by the ability's own id.
+BY_ABILITY: dict[str, tuple[str, ...]] = {
+    "citadel_ability_dash": ("dash_ground",),
+    "citadel_ability_melee_parry": ("parry",),
+}
 CLIP = re.compile(r"^(?P<folder>.+)/clips/(?P<name>[^/+]+)\.vnmclip_c$")
 
 
@@ -38,7 +54,7 @@ def files(entries) -> dict[str, dict[str, str]]:
 
 def plan(have: dict[str, str], abilities: dict[str, dict]) -> dict[str, tuple[str, bool]]:
     """Clip name -> (the game's file, loops) for one hero: his states, and `cast:`/`channel:<ability>` where a file is
-    named exactly as the action the scripts name for the ability."""
+    named exactly as the action the scripts name for the ability, else (a jump, a dash, a melee) the slot's own."""
     out = {}
     for name, (wanted, loop) in STATES.items():
         hit = next((n for n in wanted if n in have), None)
@@ -49,4 +65,8 @@ def plan(have: dict[str, str], abilities: dict[str, dict]) -> dict[str, tuple[st
             hit = have.get(a.get("actions", {}).get(what, ""))
             if hit:
                 out[f"{what}:{aid}"] = (hit, what == "channel")
+        if f"cast:{aid}" not in out:
+            hit = next((n for n in BY_ABILITY.get(aid, BY_SLOT.get(a.get("slot", ""), ())) if n in have), None)
+            if hit:
+                out[f"cast:{aid}"] = (have[hit], False)
     return out

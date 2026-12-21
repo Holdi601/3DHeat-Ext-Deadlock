@@ -12,7 +12,10 @@ import re
 from . import heroes
 
 #: A hero's own abilities and gun; the slots every hero shares (jump, slide, zip line) are left out.
-SLOTS = ("ESlot_Weapon_Primary", "ESlot_Signature_1", "ESlot_Signature_2", "ESlot_Signature_3", "ESlot_Signature_4")
+SLOTS = ("ESlot_Weapon_Primary", "ESlot_Weapon_Secondary", "ESlot_Weapon_Melee", "ESlot_Signature_1", "ESlot_Signature_2",
+         "ESlot_Signature_3", "ESlot_Signature_4", "ESlot_Ability_Jump", "ESlot_Ability_Mantle", "ESlot_Ability_Slide",
+         "ESlot_Ability_ZipLine", "ESlot_Ability_ZipLineBoost", "ESlot_Ability_ClimbRope", "ESlot_Ability_Innate_1",
+         "ESlot_Ability_Innate_2", "ESlot_Ability_Innate_3")
 #: Script key -> what the action is.
 ACTIONS = {"m_strAG2CastingAction": "cast", "m_strAG2ChannelingAction": "channel", "m_strAG2CastCompletedAction": "done"}
 TROOPER = re.compile(r"^trooper_(normal|medic|melee)$")

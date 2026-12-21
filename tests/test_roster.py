@@ -28,7 +28,8 @@ def test_heroes_are_named_as_recordings_name_their_figures():
 
 def test_only_the_heros_own_abilities_and_only_what_the_scripts_name():
     a = roster.collect(HEROES, {}, ABILITIES)[0]["abilities"]
-    assert list(a) == ["gun", "burst"]
+    assert list(a) == ["gun", "burst", "jump"]  # slot order; the jump is a shared move every hero has
+    assert a["jump"]["slot"] == "ESlot_Ability_Jump"
     assert a["gun"]["icon"] == "hud/abilities/gun" and a["burst"]["icon"] == ""
     assert a["burst"]["actions"] == {"cast": "burst_casting"}
 

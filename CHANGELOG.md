@@ -6,7 +6,8 @@
   materials and three levels of detail, its skeleton, a `rig`, a portrait, and its animations from the game's own
   animation files (`idle`, `run`, `crouch`, `crouchRun`, `attack`, `reload`, `melee`, `slide`, `zipline`, `climb`,
   `death`, and `cast:`/`channel:<ability>` where the game has a file named as the ability's action), with how fast a
-  run travels and how a death ends; the abilities' pictures as icons. The program offers it as content of its own.
+  run travels and how a death ends; the abilities' pictures as icons. The moves every hero has (jump, dash, mantle, melee, parry,
+  zip line, rope) are clips of their abilities too, as the demo tables name them. The program offers it as content of its own.
 
 ## 0.2.0
 
