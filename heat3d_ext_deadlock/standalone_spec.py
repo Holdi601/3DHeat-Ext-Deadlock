@@ -81,8 +81,41 @@ def _extract(game: Path, m: MapSource, out: Path, log) -> list[Path]:
     return [p for p in (glb, out / f"{m.id}.layouts.json") if p.is_file()]
 
 
+#: The other content an install gives: (id, title, kind), made from the game's package.
+CONTENT = (("models", "Hero and trooper models with their animations (local model pack)", "models"),)
+
+
+def _contents(game: Path) -> list[MapSource]:
+    pak = game / "game" / "citadel" / "pak01_dir.vpk"
+    return [MapSource(cid, title, [pak], kind=kind) for cid, title, kind in CONTENT]
+
+
+def _pack_folder(out: Path) -> Path:
+    """The model pack's folder beside the maps' (`<levels>/model-packs/deadlock` for `<levels>/deadlock`)."""
+    return out.parent / "model-packs" / "deadlock"
+
+
 def _existing(out: Path, m: MapSource) -> list[Path]:
+    if m.kind == "models":
+        return [_pack_folder(out) / "model-pack.json"]
     return [out / f"{m.id}.glb"]
+
+
+def _extract_content(game: Path, m: MapSource, out: Path, log) -> list[Path]:
+    from . import figures
+    from .install import find_source2viewer
+
+    if m.id != "models":
+        raise ValueError(f"no such content: {m.id}")
+    pack = _pack_folder(out)
+    pack.mkdir(parents=True, exist_ok=True)
+    r = figures.write_pack(game / "game" / "citadel", find_source2viewer(), pack, source=f"{TOOL} {__version__}", say=log)
+    if not r["units"]:
+        raise RuntimeError("no model exported")
+    if r["failed"]:
+        log(f"not made: {', '.join(r['failed'])}")
+    return [pack / "model-pack.json", *(pack / f"{uid}.glb" for uid in r["units"]),
+            *(pack / e["clips"]["file"] for e in r["units"].values() if e.get("clips"))]
 
 
 def _build(game: Path) -> str | None:
@@ -130,6 +163,8 @@ SPEC = Spec(
         key="deadlock", label="Deadlock", find=_find, subdir="deadlock", build=_build,
         maps=_maps, extract=_extract, existing_outputs=_existing,
         output_version="0.2.0",
+        # The model pack as content of its own: made again when its version changes, the maps are not.
+        contents=_contents, extract_content=_extract_content, content_output_versions={"models": "0.2.0"},
         platforms=("windows-x64", "linux-x64", "macos-arm64"),
     )],
     checks=_checks,

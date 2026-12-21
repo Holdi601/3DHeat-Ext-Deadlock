@@ -71,8 +71,16 @@ def _local(node: dict) -> np.ndarray:
     return m
 
 
-def meshes(doc: dict, blob: bytes) -> list[tuple[str, np.ndarray, np.ndarray]]:
-    """Every mesh in the scene as (node name, world positions, triangles)."""
+def scene_named(doc: dict, name: str) -> int | None:
+    """The index of the scene called `name`, or None."""
+    for i, s in enumerate(doc.get("scenes", [])):
+        if s.get("name") == name:
+            return i
+    return None
+
+
+def meshes(doc: dict, blob: bytes, scene: int | None = None) -> list[tuple[str, np.ndarray, np.ndarray]]:
+    """Every mesh in the scene (the default one, or `scene`) as (node name, world positions, triangles)."""
     out: list[tuple[str, np.ndarray, np.ndarray]] = []
 
     def walk(index: int, parent: np.ndarray) -> None:
@@ -92,15 +100,14 @@ def meshes(doc: dict, blob: bytes) -> list[tuple[str, np.ndarray, np.ndarray]]:
         for child in node.get("children", []):
             walk(child, world)
 
-    scene = doc.get("scenes", [{}])[doc.get("scene", 0)]
-    for root in scene.get("nodes", []):
+    chosen = doc.get("scenes", [{}])[doc.get("scene", 0) if scene is None else scene]
+    for root in chosen.get("nodes", []):
         walk(root, np.eye(4))
     return out
 
 
-def write(path: str | Path, parts: list[tuple[str, np.ndarray, np.ndarray]], generator: str = "heat3d_ext_deadlock",
-          extras: dict | None = None) -> None:
-    """A .glb of (node name, positions, triangles) parts, flat-shaded; `extras` go to `asset.extras` (who wrote it, from what build)."""
+def write(path: str | Path, parts: list[tuple[str, np.ndarray, np.ndarray]], generator: str = "heat3d_ext_dota") -> None:
+    """A .glb of (node name, positions, triangles) parts, flat-shaded."""
     blob = bytearray()
     views, accessors, mesh_list, nodes = [], [], [], []
 
@@ -137,7 +144,7 @@ def write(path: str | Path, parts: list[tuple[str, np.ndarray, np.ndarray]], gen
         mesh_list.append({"name": name, "primitives": [prim]})
         nodes.append({"name": name, "mesh": len(mesh_list) - 1})
     doc = {
-        "asset": {"version": "2.0", "generator": generator, **({"extras": extras} if extras else {})},
+        "asset": {"version": "2.0", "generator": generator},
         "scene": 0,
         "scenes": [{"nodes": list(range(len(nodes)))}],
         "nodes": nodes,

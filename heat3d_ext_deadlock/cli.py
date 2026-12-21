@@ -3,6 +3,7 @@ heat3d-deadlock list                       where Deadlock and Source2Viewer's CL
 heat3d-deadlock level [map] -o <file>      the map as a 3DHeat level (.glb): ground, walls, props, shrines
 heat3d-deadlock layouts [map] -o <file>    objectives and spawns of both teams as <map>.layouts.json
 heat3d-deadlock convert [DEMO|FOLDER] -o OUT  each demo as 3DHeat tables in OUT
+heat3d-deadlock models [-o OUT]            heroes and troopers with their animations as a local model pack
 
 Exit status: 0 done, 1 failed, 2 nothing to read (no Deadlock install, no such
 map, no Source2Viewer CLI, no demo, gem-dota not installed).
@@ -11,6 +12,7 @@ map, no Source2Viewer CLI, no demo, gem-dota not installed).
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -141,6 +143,26 @@ def cmd_convert(args) -> int:
     return 0 if done else 2
 
 
+def cmd_models(args) -> int:
+    from . import figures
+
+    try:
+        folder = install.game_folder(args.game)
+        tool = install.find_source2viewer(args.source2viewer)
+    except FileNotFoundError as e:
+        say(str(e))
+        return 2
+    home = os.environ.get("HEAT3D_LEVELS")
+    out = Path(args.out) if args.out else Path(home, "model-packs", "deadlock") if home else Path("deadlock")
+    out.mkdir(parents=True, exist_ok=True)
+    r = figures.write_pack(folder, tool, out, source=f"{PROG} {__version__}", only=args.only, fps=args.fps, say=say)
+    size = sum(f.stat().st_size for f in out.glob("*.glb"))
+    print(f"{out}: {len(r['units'])} models, {size / 1e6:.1f} MB")
+    if r["failed"]:
+        say(f"not made: {', '.join(r['failed'])}")
+    return 0 if r["units"] else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     try:
         from . import update
@@ -186,6 +208,13 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--no-sidecars", action="store_true",
                    help="skip the packets/entities/strings sidecars (faster; the table and match document only)")
     p.set_defaults(run=cmd_convert)
+
+    p = sub.add_parser("models", help="heroes and troopers with their animations as a local model pack for the viewer")
+    p.add_argument("-o", "--out", help="the folder to write (default $HEAT3D_LEVELS/model-packs/deadlock, else ./deadlock)")
+    p.add_argument("--only", nargs="+", help="just the heroes or troopers whose id or name holds these")
+    p.add_argument("--fps", type=float, default=15, help="keys per second of the animation clips (default 15)")
+    where(p)
+    p.set_defaults(run=cmd_models)
 
     args = ap.parse_args(argv)
     return args.run(args)

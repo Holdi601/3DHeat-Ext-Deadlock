@@ -56,7 +56,7 @@ later, Deadlock installed through Steam, and for the level
    reads demos through):
 
    ```bash
-   python -m pip install https://github.com/Holdi601/3DHeat-Ext-Deadlock/archive/refs/tags/v0.2.0.zip
+   python -m pip install https://github.com/Holdi601/3DHeat-Ext-Deadlock/archive/refs/tags/v0.3.0.zip
    ```
 
 2. See what it finds:
@@ -101,6 +101,7 @@ update itself (`python -m heat3d_ext_deadlock.update` does the same).
 | `level [MAP] -o FILE.glb` | the map as a level: ground, walls, props, glass, foliage and the Shrines |
 | `layouts [MAP] -o FILE-or-FOLDER` | objectives and spawns of both teams as `<map>.layouts.json` |
 | `convert [DEMO or FOLDER ...] -o OUT` | each demo as tables in `OUT`; without a demo, every one in the replays folder |
+| `models [-o FOLDER]` | heroes and troopers with their animations as a local model pack ([details](docs/models.md)) |
 
 | Option | Does |
 |---|---|
@@ -109,6 +110,8 @@ update itself (`python -m heat3d_ext_deadlock.update` does the same).
 | `--detail N` (`level`) | merge the walls' and props' points within N game units (default 0: every triangle kept) |
 | `--hz N` (`convert`) | hero samples a second (default 8: every eighth tick) |
 | `--no-sidecars` (`convert`) | skip the packets, entities and strings side tables |
+| `--only NAME ...` (`models`) | just the heroes or troopers whose id or name holds these |
+| `--fps N` (`models`) | keys per second of the animation clips (default 15) |
 
 Exit status: 0 done; 1 something failed; 2 nothing to read - no install, no
 such map, no Source2Viewer CLI, no demo, a file that is not a Source 2 demo,
@@ -156,6 +159,11 @@ Positions are Deadlock's world units (an inch): x, y level, z up; a demo's
 heroes stand on the level the `level` command writes - checked with
 `tools/check_alignment.py <level.glb> <match.parquet>`, which looks straight
 down from each sampled hero for the level's ground.
+
+**The model pack** (`models`, in `$HEAT3D_LEVELS/model-packs/deadlock`): each hero and lane trooper as
+`<id>.glb` in the game's materials with its skeleton, its animations (idle, run, crouch, attack, reload,
+melee, slide, zipline, climb, death and the abilities' casts the game has files for) in `<id>.clips.glb`,
+a portrait and the abilities' pictures; `model-pack.json` lists them. It stays on your machine.
 
 ## Completeness
 

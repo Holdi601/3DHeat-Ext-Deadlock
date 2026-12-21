@@ -22,7 +22,7 @@ This tool needs **Python 3.10 or later**.
 Open a terminal (step 4) and type:
 
 ```bash
-python -m pip install https://github.com/Holdi601/3DHeat-Ext-Deadlock/archive/refs/tags/v0.2.0.zip
+python -m pip install https://github.com/Holdi601/3DHeat-Ext-Deadlock/archive/refs/tags/v0.3.0.zip
 ```
 
 It also installs gem-dota, the Source 2 demo reader the tool reads demos through. No Git is needed.

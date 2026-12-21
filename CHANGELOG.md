@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0
+
+- `models`: every hero and the lane troopers of both teams as a local model pack for the viewer: the model in its
+  materials and three levels of detail, its skeleton, a `rig`, a portrait, and its animations from the game's own
+  animation files (`idle`, `run`, `crouch`, `crouchRun`, `attack`, `reload`, `melee`, `slide`, `zipline`, `climb`,
+  `death`, and `cast:`/`channel:<ability>` where the game has a file named as the ability's action), with how fast a
+  run travels and how a death ends; the abilities' pictures as icons. The program offers it as content of its own.
+
 ## 0.2.0
 
 - `crouch`, `airborne` and `zipline` columns: whether a hero is ducked, has no

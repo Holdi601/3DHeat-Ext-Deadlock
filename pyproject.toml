@@ -4,12 +4,12 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "heat3d-ext-deadlock"
-version = "0.2.0"
+version = "0.3.0"
 description = "Deadlock's map from your own install as a 3DHeat level, and Deadlock demos (.dem) as 3DHeat tables"
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.10"
-dependencies = ["gem-dota>=0.14,<0.15", "numpy>=1.24", "pyarrow>=14", "protobuf>=4.21", "python-snappy>=0.6"]
+dependencies = ["gem-dota>=0.14,<0.15", "numpy>=1.24", "pyarrow>=14", "protobuf>=4.21", "python-snappy>=0.6", "fast-simplification>=0.1", "pillow>=10", "scipy>=1.10"]
 
 [project.optional-dependencies]
 test = ["pytest>=8.0"]

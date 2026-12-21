@@ -11,12 +11,12 @@ The other pages explain each command step by step. The standalone program's own 
 ## `heat3d-deadlock`
 
 ```text
-usage: heat3d-deadlock [-h] [--version] {list,level,layouts,convert} ...
+usage: heat3d-deadlock [-h] [--version] {list,level,layouts,convert,models} ...
 
 Deadlock's map and demos from your own install into 3DHeat
 
 positional arguments:
-  {list,level,layouts,convert}
+  {list,level,layouts,convert,models}
     list                where Deadlock and Source2Viewer's CLI are, the maps and the
                         replays saved
     level               the map as a level (.glb) under the demo tables
@@ -24,6 +24,8 @@ positional arguments:
                         <map>.layouts.json
     convert             each demo as 3DHeat tables: <match>.parquet, .units.parquet,
                         .match.json, sidecars
+    models              heroes and troopers with their animations as a local model
+                        pack for the viewer
 
 options:
   -h, --help            show this help message and exit
