@@ -238,32 +238,62 @@ def write_pack(citadel: Path, tool: Path, out_dir: Path, *, source: str, only: l
             say(f"materials without a texture (drawn in one colour): {'; '.join(flat)}")
         if plain:
             say(f"nearly one colour, worth a look: {', '.join(plain)}")
-        icons = write_icons(tool, pak, out_dir, wanted, tmp / "i")
+        every = every_ability(ability_file)
+        icons = write_icons(tool, pak, out_dir, every, tmp / "i")
     if units:
         if only:
             units = {**modelpack.read_units(out_dir), **units}
-        modelpack.write_index(out_dir, GAME, build, source, units, icons)
+        modelpack.write_index(out_dir, GAME, build, source, units, icons, icon_kinds(every))
     return {"units": units, "failed": failed}
 
 
-def write_icons(tool: Path, pak: Path, folder: Path, wanted: list[dict], work: Path) -> dict[str, str]:
-    """Each ability's and gun's picture as `icons/<name>.webp`; ability id -> file."""
+#: The plain sign: what a cast shows whose ability has no picture in the game (a jump, a dash).
+SIGN = "icons/_sign.webp"
+ICON_SIDE = 96
+
+
+def every_ability(ability_file: dict) -> dict[str, str]:
+    """Every ability and item (`upgrade_*`) of the scripts: id -> its picture ("" for none)."""
+    return {aid: roster.picture(e) for aid, e in ability_file.items() if isinstance(e, dict) and aid != "generic_data_type"}
+
+
+def icon_kinds(ids) -> dict[str, str]:
+    """What an icon is, where it is not a hero's ability: `item` for a shop item (`upgrade_*`)."""
+    return {aid: "item" for aid in ids if aid.startswith("upgrade_")}
+
+
+def write_sign(folder: Path) -> str:
+    """The plain sign: a grey disc with a light ring, drawn here."""
+    from PIL import Image, ImageDraw
+
+    n = ICON_SIDE * 2
+    im = Image.new("RGBA", (n, n), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.ellipse((6, 6, n - 6, n - 6), fill=(70, 74, 80, 255), outline=(205, 210, 215, 255), width=10)
+    d.ellipse((n * 0.42, n * 0.42, n * 0.58, n * 0.58), fill=(205, 210, 215, 255))
+    (folder / "icons").mkdir(parents=True, exist_ok=True)
+    im.resize((ICON_SIDE, ICON_SIDE), Image.LANCZOS).save(folder / SIGN, quality=90, method=4)
+    return SIGN
+
+
+def write_icons(tool: Path, pak: Path, folder: Path, every: dict[str, str], work: Path) -> dict[str, str]:
+    """Each ability's and item's picture as `icons/<name>.webp` (`every`: id -> picture, `every_ability`); id -> file.
+    An id without a picture in the game gets the plain sign, which is also `_sign`."""
     from PIL import Image
 
-    want = {aid: a["icon"] for w in wanted for aid, a in w["abilities"].items() if a["icon"]}
-    names = sorted(set(want.values()))
+    names = sorted({v for v in every.values() if v})
     for k in range(0, len(names), 100):
         fp._run([str(tool), "-i", str(pak), "-d", "-f", ",".join(f"{PICTURES}{n}_psd.vtex_c" for n in names[k:k + 100]),
                  "-o", str(work)])
-    out: dict[str, str] = {}
-    for aid, icon in sorted(want.items()):
-        src = work / f"{PICTURES}{icon}_psd.png"
-        if not src.is_file():
+    out: dict[str, str] = {"_sign": write_sign(folder)}
+    for aid, icon in sorted(every.items()):
+        src = work / f"{PICTURES}{icon}_psd.png" if icon else None
+        if src is None or not src.is_file():
+            out[aid] = SIGN
             continue
         name = f"icons/{icon.rsplit('/', 1)[-1]}.webp"
         if not (folder / name).is_file():
-            (folder / "icons").mkdir(parents=True, exist_ok=True)
             with Image.open(src) as im:
-                im.convert("RGBA").resize((96, 96), Image.LANCZOS).save(folder / name, quality=85, method=4)
+                im.convert("RGBA").resize((ICON_SIDE, ICON_SIDE), Image.LANCZOS).save(folder / name, quality=85, method=4)
         out[aid] = name
     return out

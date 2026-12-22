@@ -37,8 +37,9 @@ own in Deadlock, named alike for nearly all heroes):
 
 The ability ids are the ones the demo tables write in `text`, so a recorded jump or melee plays its clip. A hero without a file for something has no clip for it; nothing stands in. The index says how long each
 clip is, whether it loops, how fast a run travels (`speed`, m/s: the game moves the figure, the clip runs on
-the spot) and how a death ends (`end`: `lies`, `stands`, `sinks` or `falls`). Each ability and gun has its
-picture as `icons/<name>.webp`.
+the spot) and how a death ends (`end`: `lies`, `stands`, `sinks` or `falls`). Every ability, gun and shop item
+has its picture as `icons/<name>.webp` (`icons` in the index); one without a picture in the game (a jump, a
+dash) shows the plain sign `icons/_sign.webp`, also the entry `_sign`; `iconKinds` marks the shop items (`item`).
 
 `--only infernus seven` makes those alone and keeps the pack's other figures in its index; `--fps` sets the
 keys per second of the clips (default 15).

@@ -1,5 +1,7 @@
 """The Deadlock pack writer's own steps, on a made-up two-joint body."""
 
+from pathlib import Path
+
 import numpy as np
 
 from heat3d_ext_deadlock import figures, nmclip, skeleton
@@ -77,3 +79,19 @@ def test_a_joint_the_body_lacks_is_left_out():
     c = clip()
     c.keys["finger_7"] = c.keys["pelvis"]
     assert set(figures.sampled(c, body, sk, of, 10, loop=False).tracks) == {2}
+
+
+def test_every_cast_has_a_picture_or_the_sign(tmp_path, monkeypatch):
+    every = figures.every_ability({"generic_data_type": "x", "ability_a": {"m_strAbilityImage": "file://{images}/hud/a.psd"},
+                                   "citadel_ability_jump": {}, "upgrade_b": {"m_strAbilityImage": "file://{images}/upgrades/b.psd"}})
+    assert every == {"ability_a": "hud/a", "citadel_ability_jump": "", "upgrade_b": "upgrades/b"}
+    assert figures.icon_kinds(every) == {"upgrade_b": "item"}
+    from PIL import Image
+    work = tmp_path / "w"
+    (work / figures.PICTURES / "hud").mkdir(parents=True)
+    Image.new("RGBA", (128, 128), (200, 0, 0, 255)).save(work / figures.PICTURES / "hud" / "a_psd.png")
+    monkeypatch.setattr(figures.fp, "_run", lambda args: None)  # nothing to decompile: the picture is there
+    got = figures.write_icons(Path("tool"), Path("pak"), tmp_path / "pack", every, work)
+    assert got["ability_a"] == "icons/a.webp" and (tmp_path / "pack" / "icons" / "a.webp").is_file()
+    assert got["citadel_ability_jump"] == got["upgrade_b"] == got["_sign"] == figures.SIGN
+    assert (tmp_path / "pack" / figures.SIGN).is_file()
