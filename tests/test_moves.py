@@ -35,3 +35,31 @@ def test_a_shared_ability_takes_its_slots_animation():
     assert got["cast:citadel_ability_melee_parry"] == ("p", False) and got["cast:ability_melee_x"] == ("m", False)
     assert "cast:citadel_ability_sprint" not in got  # nothing of its own: no clip
     assert got["cast:own"] == ("b", False)  # the action the scripts name comes first
+
+
+def test_the_folders_the_game_keeps_animations_in():
+    got = moves.files(["m/k/clip/run.vnmclip_c", "m/g/dmx/animation/ag2/run.vnmclip_c",
+                       "m/g/dmx/animation/genman_retarget/run.vnmclip_c", "m/g/dmx/animation/genman_retarget/hop.vnmclip_c",
+                       "m/g/turret/clips/shoot.vnmclip_c"])
+    assert got["m/k"] == {"run": "m/k/clip/run.vnmclip_c"}
+    assert got["m/g"] == {"run": "m/g/dmx/animation/ag2/run.vnmclip_c", "hop": "m/g/dmx/animation/genman_retarget/hop.vnmclip_c"}
+    assert got["m/g/turret"] == {"shoot": "m/g/turret/clips/shoot.vnmclip_c"}
+
+
+def test_a_heros_animations_in_a_folder_of_another_name():
+    folders = {"wip/yamato": {"a": 1, "b": 2}, "wip/gen_man": {"a": 1}, "staging/gen_man": {"a": 1, "b": 2, "c": 3},
+               "staging/ghost": {"a": 1}, "units/amber_trooper_01": {"a": 1}, "staging/inferno": {"a": 1}}
+    assert moves.folder_of("staging/yamato_v2/yamato.vmdl", "hero_yamato", folders) == "wip/yamato"
+    assert moves.folder_of("wip/gen_man/gen_man.vmdl", "hero_x", folders) == "staging/gen_man"  # the fuller one
+    assert moves.folder_of("wip/geist/geist.vmdl", "hero_ghost", folders) == "staging/ghost"  # by the hero's code
+    assert moves.folder_of("units/sapphire_trooper_01/sapphire_trooper_01.vmdl", "trooper_normal_sapphire", folders) == "units/amber_trooper_01"
+    assert moves.folder_of("staging/inferno/inferno.vmdl", "hero_inferno", folders) == "staging/inferno"
+    assert moves.folder_of("wip/nobody/nobody.vmdl", "hero_nobody", folders) == ""
+
+
+def test_troopers_and_a_heros_own_prefix():
+    got = moves.plan({"primary_idle_no_target": "i", "primary_run_n": "r", "primary_shoot": "s", "melee_attack_01": "m"}, {})
+    assert got == {"idle": ("i", True), "run": ("r", True), "attack": ("s", False), "melee": ("m", False)}
+    got = moves.plan({"vampirebat_melee_quick_1": "m", "melee_quick_1": "own"}, {})
+    assert got["melee"] == ("own", False)  # the plain name first
+    assert moves.plan({"vampirebat_melee_quick_1": "m"}, {})["melee"] == ("m", False)

@@ -154,7 +154,7 @@ def write_pack(citadel: Path, tool: Path, out_dir: Path, *, source: str, only: l
                 failed.append(w["id"])
                 return
             doc, blob = glb.read(gl)
-            plan = moves.plan(clip_files.get(w["model"].lower().rsplit("/", 1)[0], {}), w["abilities"])
+            plan = moves.plan(clip_files.get(moves.folder_of(w["model"], w["aliases"][0], clip_files), {}), w["abilities"])
             dmx_of = clip_sources(tool, pak, sorted({f for f, _ in plan.values()}), tmp / "c")
             rest = rest_of(doc)
             read: dict[str, nmclip.Clip] = {}

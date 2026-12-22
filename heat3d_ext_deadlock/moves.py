@@ -10,13 +10,13 @@ import re
 
 #: Clip name in the pack -> the game's animation names, the first the hero has; and whether it loops.
 STATES: dict[str, tuple[tuple[str, ...], bool]] = {
-    "idle": (("weapon_stand_idle", "out_of_combat_stand_idle"), True),
-    "run": (("weapon_run_n", "out_of_combat_run_n"), True),
-    "crouch": (("weapon_crouch_idle",), True),
+    "idle": (("weapon_stand_idle", "out_of_combat_stand_idle", "primary_idle_no_target", "idle_no_target", "primary_idle", "item_stand_idle"), True),
+    "run": (("weapon_run_n", "out_of_combat_run_n", "primary_run_n", "no_target_run_n", "item_run_n"), True),
+    "crouch": (("weapon_crouch_idle", "crouch_idle", "idle_crouch_has_target"), True),
     "crouchRun": (("weapon_crouch_run_n",), True),
-    "attack": (("shoot_idle",), False),
-    "reload": (("reload_idle",), False),
-    "melee": (("melee_quick_1",), False),
+    "attack": (("shoot_idle", "primary_shoot", "idle_shoot"), False),
+    "reload": (("reload_idle", "primary_reload"), False),
+    "melee": (("melee_quick_1", "melee_attack_01", "melee_attack", "melee_01"), False),
     "slide": (("slide_loop",), True),
     "zipline": (("zipline_attached_loop",), True),
     "climb": (("rope_climb_idle",), True),
@@ -38,24 +38,50 @@ BY_ABILITY: dict[str, tuple[str, ...]] = {
     "citadel_ability_dash": ("dash_ground",),
     "citadel_ability_melee_parry": ("parry",),
 }
-CLIP = re.compile(r"^(?P<folder>.+)/clips/(?P<name>[^/+]+)\.vnmclip_c$")
+#: An animation file and the folder it belongs to (its "home": the model folder before `clips/`, `clip/` or
+#: `dmx/animation/...`), as the game files them.
+CLIP = re.compile(r"^(?P<folder>.+?)/(?:clips?|dmx/animation(?:/[^/]+)*?)/(?P<name>[^/+]+)\.vnmclip_c$")
+#: A model's version in its folder's name (`yamato_v2`, `lash_v2`).
+VERSION = re.compile(r"_v\d+$")
 
 
 def files(entries) -> dict[str, dict[str, str]]:
-    """Model folder -> animation name -> its file, from a package's file names. The `+non_additive` twins the game
-    derives from a file are left out."""
+    """Folder -> animation name -> its file, from a package's file names. The `+non_additive` twins the game derives
+    from a file are left out; of two files of one name in a folder, the hero's own before one retargeted from another."""
     out: dict[str, dict[str, str]] = {}
     for path in entries:
         m = CLIP.match(path)
         if m:
-            out.setdefault(m["folder"], {})[m["name"]] = path
+            have = out.setdefault(m["folder"], {})
+            if m["name"] not in have or "retarget" in have[m["name"]]:
+                have[m["name"]] = path
     return out
+
+
+def _stem(name: str) -> str:
+    return VERSION.sub("", name.rsplit("/", 1)[-1].lower())
+
+
+def folder_of(model: str, code: str, folders: dict[str, dict[str, str]]) -> str:
+    """The folder of a model's animations: its own, else the one named as the model, its folder or the hero's code
+    (`hero_ghost` -> `ghost`) without a version (`yamato_v2`, `yamato`), the one with the most animations; a Sapphire
+    trooper takes the Amber one's. "" for none."""
+    home = model.lower().rsplit("/", 1)[0]
+    stems = {_stem(model.lower().rsplit(".", 1)[0]), _stem(home), _stem(code.lower().removeprefix("hero_"))} - {""}
+    stems |= {x.replace("sapphire", "amber") for x in stems}
+    near = [f for f in folders if _stem(f) in stems]
+    if home in folders:
+        near.append(home)
+    return max(near, key=lambda f: (len(folders[f]), f == home), default="")
 
 
 def plan(have: dict[str, str], abilities: dict[str, dict]) -> dict[str, tuple[str, bool]]:
     """Clip name -> (the game's file, loops) for one hero: his states, and `cast:`/`channel:<ability>` where a file is
     named exactly as the action the scripts name for the ability, else (a jump, a dash, a melee) the slot's own."""
     out = {}
+    # A hero's own animations may carry his name before the common one (`vampirebat_melee_quick_1`).
+    named = {n.split("_", 1)[1]: f for n, f in sorted(have.items()) if "_" in n}
+    have = {**named, **have}
     for name, (wanted, loop) in STATES.items():
         hit = next((n for n in wanted if n in have), None)
         if hit:
