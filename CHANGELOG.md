@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- A tint mask resized to its colour image keeps its weight where its alpha is 0 or low: each channel is
+  resized on its own (Pillow weights an RGBA picture's colour by its alpha, which dropped the tint there).
+
 ## 0.3.0
 
 - `models`: every hero and the lane troopers of both teams as a local model pack for the viewer: the model in its

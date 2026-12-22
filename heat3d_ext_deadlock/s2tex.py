@@ -296,7 +296,10 @@ class Images:
                 if m.shape[:2] != img.shape[:2]:
                     from PIL import Image
 
-                    m = np.asarray(Image.fromarray(m, "RGBA").resize((img.shape[1], img.shape[0]), Image.Resampling.BILINEAR))
+                    # Channel by channel: Pillow weights an RGBA image's colour by its alpha when it resizes,
+                    # and the mask's alpha is not opacity (a mask whose alpha is 0 lost its red weight).
+                    m = np.asarray(Image.merge("RGBA", [band.resize((img.shape[1], img.shape[0]), Image.Resampling.BILINEAR)
+                                                        for band in Image.fromarray(m, "RGBA").split()]))
                 w = m[..., :1].astype(np.float32) / 255.0
                 img[..., :3] *= 1.0 + w * (t - 1.0)
             else:
