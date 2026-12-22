@@ -32,7 +32,7 @@ own in Deadlock, named alike for nearly all heroes):
 | `attack`, `reload`, `melee` | `shoot_idle`, `reload_idle`, `melee_quick_1` |
 | `slide`, `zipline`, `climb` | `slide_loop`, `zipline_attached_loop`, `rope_climb_idle` |
 | `death` | `death_idle_01`, else `death_idle_02`, `death`, `death_run_01`, `death_in_air` |
-| `cast:<ability>`, `channel:<ability>` | the action the ability's script names, where a file is called so |
+| `cast:<ability>`, `channel:<ability>` | the action the ability's script names, where a file is called so; else a file named as the ability; else, for a signature ability, the hero's own casting (`ability_generic_cast`, `cast_start`) |
 | `cast:<ability>` of the moves every hero has | jump `jump_ground`, dash `dash_ground`, mantle `mantle_64`, melee `melee_quick_1`, parry `parry`, zip line `zipline_attached_start`, rope `rope_climb_up` |
 
 The ability ids are the ones the demo tables write in `text`, so a recorded jump or melee plays its clip. A hero without a file for something has no clip for it; nothing stands in. The index says how long each

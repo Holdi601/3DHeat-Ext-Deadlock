@@ -63,3 +63,15 @@ def test_troopers_and_a_heros_own_prefix():
     got = moves.plan({"vampirebat_melee_quick_1": "m", "melee_quick_1": "own"}, {})
     assert got["melee"] == ("own", False)  # the plain name first
     assert moves.plan({"vampirebat_melee_quick_1": "m"}, {})["melee"] == ("m", False)
+
+
+def test_a_signature_ability_without_its_own_casts_as_the_hero_does():
+    have = {"ability_sleep_dagger": "own", "cast_start": "generic", "napalm_casting": "named"}
+    got = moves.plan(have, {
+        "ability_sleep_dagger": {"slot": "ESlot_Signature_1", "actions": {}},
+        "ability_fire": {"slot": "ESlot_Signature_2", "actions": {"cast": "fire_casting"}},
+        "ability_napalm": {"slot": "ESlot_Signature_3", "actions": {"cast": "napalm_casting"}},
+        "citadel_ability_sprint": {"slot": "ESlot_Ability_Innate_2", "actions": {}},
+    })
+    assert got["cast:ability_sleep_dagger"] == ("own", False) and got["cast:ability_fire"] == ("generic", False)
+    assert got["cast:ability_napalm"] == ("named", False) and "cast:citadel_ability_sprint" not in got

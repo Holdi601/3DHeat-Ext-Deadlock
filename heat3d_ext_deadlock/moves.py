@@ -33,6 +33,8 @@ BY_SLOT: dict[str, tuple[str, ...]] = {
     "ESlot_Ability_ZipLineBoost": ("zipline_attached_boosted_loop", "zipline_boosted_loop"),
     "ESlot_Ability_ClimbRope": ("rope_climb_up", "rope_climb_idle"),
 }
+#: A signature ability with no animation of its own: the hero's own casting, as the game plays it for such.
+GENERIC_CAST = ("ability_generic_cast", "cast_start")
 #: The innate slots hold different abilities over time: these by the ability's own id.
 BY_ABILITY: dict[str, tuple[str, ...]] = {
     "citadel_ability_dash": ("dash_ground",),
@@ -92,7 +94,11 @@ def plan(have: dict[str, str], abilities: dict[str, dict]) -> dict[str, tuple[st
             if hit:
                 out[f"{what}:{aid}"] = (hit, what == "channel")
         if f"cast:{aid}" not in out:
-            hit = next((n for n in BY_ABILITY.get(aid, BY_SLOT.get(a.get("slot", ""), ())) if n in have), None)
+            # A file named as the ability; a shared move's own; a signature ability's: the hero's own casting.
+            own = (aid,) + BY_ABILITY.get(aid, BY_SLOT.get(a.get("slot", ""), ()))
+            if a.get("slot", "").startswith("ESlot_Signature"):
+                own += GENERIC_CAST
+            hit = next((n for n in own if n in have), None)
             if hit:
                 out[f"cast:{aid}"] = (have[hit], False)
     return out
