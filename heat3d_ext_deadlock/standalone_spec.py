@@ -162,7 +162,7 @@ SPEC = Spec(
     games=[GameSpec(
         key="deadlock", label="Deadlock", find=_find, subdir="deadlock", build=_build,
         maps=_maps, extract=_extract, existing_outputs=_existing,
-        output_version="0.2.0",
+        output_version="0.4.0",  # 0.4.0: the world in its textures
         # The model pack as content of its own: made again when its version changes, the maps are not.
         contents=_contents, extract_content=_extract_content, content_output_versions={"models": "0.2.0"},
         platforms=("windows-x64", "linux-x64", "macos-arm64"),

@@ -50,6 +50,11 @@ PLAY_Z = (-3000.0, 9000.0)
 #: as its rooms lie elsewhere in the world.
 PLAY_AREA_MAPS = ("dl_midtown",)
 GENERATOR = "heat3d_ext_deadlock"
+#: The level's look: since 0.4.0 the world as the game draws it, in its textures (scene 0), with the collision mesh
+#: as a second scene named `collision`.
+LEVEL_FORMAT = 3
+#: The 3D skybox's nodes and the sky: drawn far away and small in the game, not part of the playable map.
+SKY_NODE = re.compile(r"skybox|sky_|_sky\b|3dsky", re.I)
 #: Entities drawn with their model, by class, and the part each goes to.
 BUILDINGS = {
     "destroyable_building": "shrine",
@@ -235,6 +240,124 @@ def all_entities(lumps: dict[str, str]) -> list[Entity]:
     return out
 
 
+def _world(tool: Path, vpk: Path, folder: Path, tmp: Path) -> Path:
+    """The map's world as the game draws it (`world.vwrld_c`), by Source2Viewer with its materials and textures."""
+    import os
+    import subprocess
+
+    args = [str(tool), "-i", str(vpk), "-d", "-f", f"maps/{vpk.stem}/world.vwrld_c", "--gltf_export_format", "gltf",
+            "--gltf_export_materials", "-o", str(tmp)]
+    if (folder / "gameinfo.gi").exists():
+        args[3:3] = ["--game", str(folder / "gameinfo.gi")]
+    kw = {"creationflags": 0x08000000} if os.name == "nt" else {}  # CREATE_NO_WINDOW: no console flashes
+    run = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", errors="replace", **kw)
+    # .gltf: the world is 2 GiB or more, more than a .glb holds.
+    found = sorted(Path(tmp).rglob("world.gltf"))
+    if run.returncode != 0 or not found:
+        raise RuntimeError(f"Source2Viewer did not export {vpk.stem}'s world:\n{run.stdout[-800:]}{run.stderr[-800:]}")
+    return found[0]
+
+
+_TINT = re.compile(r"m_vTintColor\s*=\s*\[([^\]]*)\]")
+_DRAW = re.compile(r"m_nDrawCallIndex\s*=\s*(-?\d+)")
+_MODEL = re.compile(r'm_renderableModel\s*=\s*resource:"([^"]*)"')
+_FRAGMENT = re.compile(r"(.+)_fragment(\d+)$")
+
+
+def parse_tints(text: str) -> tuple[dict, dict]:
+    """
+    The tints a world node (`.vwnod`, Source2Viewer's text) sets on what it draws, which the glTF export leaves
+    out (Deadlock colours most foliage this way: white leaves, green per tree): ({aggregate model stem: {draw
+    call: sRGB}}, {model stem: [sRGB per scene object]}). Aggregates carry one byte colour per draw call, plain
+    scene objects one 0..1 colour for the whole model.
+    """
+    aggregates: dict = {}
+    objects: dict = {}
+    agg: dict = {}
+    draw = None
+    tint = None
+    for line in text.splitlines():
+        if "m_aggregateMeshes" in line:
+            agg, draw = {}, None
+            continue
+        m = _DRAW.search(line)
+        if m:
+            draw = int(m.group(1))
+            continue
+        m = _TINT.search(line)
+        if m:
+            v = [float(x) for x in m.group(1).replace(",", " ").split()][:3]
+            if draw is not None:
+                agg[draw] = tuple(c / 255 for c in v)
+                draw = None
+            else:
+                tint = tuple(v)
+            continue
+        m = _MODEL.search(line)
+        if m:
+            stem = Path(m.group(1)).stem.lower()
+            if agg:
+                aggregates[stem] = agg
+            elif tint is not None:
+                objects.setdefault(stem, []).append(tint)
+            agg, draw, tint = {}, None, None
+    return aggregates, objects
+
+
+def tint_lookup(aggregates: dict, objects: dict):
+    """The tint of a primitive of the world export (s2tex.Prim), found by its mesh's or node's model name; a model
+    placed with different tints is left as it is (the export does not say which copy is which)."""
+    whole = {k: v[0] for k, v in objects.items() if all(t == v[0] for t in v)}
+
+    def tint(prim):
+        for name in (prim.mesh.split(".")[0], prim.node.split(".")[0]):
+            name = name.lower()
+            m = _FRAGMENT.match(name)
+            if m and m.group(1) in aggregates:
+                # Source2Viewer writes each draw call of an aggregate as its own mesh, `<model>_fragment<n>`, n from 1.
+                return aggregates[m.group(1)].get(int(m.group(2)) - 1)
+            if name in aggregates:
+                return aggregates[name].get(prim.index)
+            if name in whole:
+                return whole[name]
+        return None
+
+    return tint
+
+
+def _world_tints(tool: Path, vpk: Path, tmp: Path):
+    """tint_lookup over every world node of the map, or None when Source2Viewer gives none."""
+    install.run(tool, vpk, [f"maps/{vpk.stem}/worldnodes/"], tmp, extensions="vwnod_c")
+    aggregates: dict = {}
+    objects: dict = {}
+    for f in sorted(Path(tmp).rglob("*.vwnod")):
+        a, o = parse_tints(f.read_text(encoding="utf-8", errors="replace"))
+        aggregates.update(a)
+        for k, v in o.items():
+            objects.setdefault(k, []).extend(v)
+    return tint_lookup(aggregates, objects) if aggregates or objects else None
+
+
+def world_level(doc: dict, blob: bytes, images, clip: bool, stats: dict | None = None, tint=None):
+    """The world export as textured parts in the viewer's frame: [(class, look, positions, triangles, uv, colour)],
+    the sky and skybox left out, and with `clip` what lies outside the play area. `tint` (tint_lookup): the
+    colours the world nodes set per object."""
+    from . import s2tex
+
+    pieces, looks = s2tex.world_parts(doc, blob, images, GROUND, skip_node=SKY_NODE.search, stats=stats, tint=tint)
+    pieces = s2tex.thin(pieces, looks, stats=stats)
+    out = []
+    for (cls, key), piece in sorted(pieces.items()):
+        pos, tris, uv, col = piece.arrays()
+        game = to_game(np.asarray(pos, np.float64))
+        if clip:
+            tris = tris[in_play(game, tris)]
+        if not len(tris):
+            continue
+        out.append((cls, looks[key], to_viewer(game).astype(np.float32), tris, uv, col))
+    return out
+
+
 def export_map(
     name: str,
     out: str | Path,
@@ -242,8 +365,11 @@ def export_map(
     source2viewer: str | None = None,
     detail: float = 0.0,
     say: Callable[[str], None] = lambda _: None,
+    textures: bool = True,
 ) -> str:
-    """Writes the map's level to `out`; returns a line saying what it holds."""
+    """Writes the map's level to `out`; returns a line saying what it holds. With `textures` (the default) the world
+    as the game draws it, in its textures, is what the viewer shows (scene 0) and the collision mesh a second scene
+    (`collision`); without, the collision mesh alone, as before 0.4.0."""
     folder = install.game_folder(game)
     vpk = install.find_vpk(name, folder)
     tool = install.find_source2viewer(source2viewer)
@@ -259,6 +385,23 @@ def export_map(
         doc, blob = glb.read(found[0])
         terrain = glb.meshes(doc, blob)
         del blob
+        world = None
+        if textures:
+            from . import s2tex
+
+            say(f"reading {vpk.name}: the world in its materials")
+            wdir = tmp / "world"
+            wdoc, wblob = glb.read(_world(tool, vpk, folder, wdir))
+            have = {p.stem.lower() for p in wdir.rglob("*.png")}
+            # Masks and second-layer maps the glTF export leaves out, straight from the packages.
+            s2tex.fetch(tool, [vpk, folder / "pak01_dir.vpk"], s2tex.wanted_textures([wdoc]), have, wdir / "more")
+            images = s2tex.Images(wdir, s2tex.LEVEL_SIDE, s2tex.LEVEL_SURFACE_SIDE)
+            tint = _world_tints(tool, vpk, tmp / "nodes")
+            wstats: dict = {}
+            world = (world_level(wdoc, wblob, images, clip=stem.lower() in PLAY_AREA_MAPS, stats=wstats, tint=tint),
+                     images)
+            say(f"tinted by the world nodes: {wstats.get('tinted', 0):,} triangles")
+            del wdoc, wblob
         entities = all_entities(read_lumps(tool, vpk, tmp))
         wanted = sorted({e.model for e in entities if e.model and e.classname in BUILDINGS})
         models: dict[str, tuple[np.ndarray, np.ndarray] | None] = {}
@@ -276,8 +419,32 @@ def export_map(
     Path(out).parent.mkdir(parents=True, exist_ok=True)
     from . import __version__
 
-    glb.write(out, level.parts, generator=GENERATOR,
-              extras={"source": "heat3d-deadlock", "version": __version__, "gameBuild": install.game_build(folder), "map": stem})
+    extras = {"source": "heat3d-deadlock", "version": __version__, "gameBuild": install.game_build(folder), "map": stem}
+    if world is not None:
+        from . import s2tex
+
+        parts, images = world
+        w = s2tex.Writer(GENERATOR)
+        drawn = textured = 0
+        for cls, look, pos, tris, uv, col in parts:
+            w.part(f"{cls}:{look.name}", pos, tris, uv if look.image is not None else None, col, w.material(look, images))
+            drawn += len(tris)
+            textured += len(tris) if look.image is not None else 0
+        # The shrines are entities, not part of the world: their models as before, in the level.
+        for pname, p, t in level.parts:
+            if pname.startswith("structure:shrine"):
+                w.flat_part(pname, p, t, scene=0)
+        for pname, p, t in level.parts:
+            if not pname.startswith("structure:shrine"):
+                w.flat_part(pname, p, t, scene=1)
+        w.scenes[0]["name"] = "level"
+        w.scenes[1]["name"] = "collision"
+        w.write(out, extras={**extras, "heat3dLevelFormat": LEVEL_FORMAT})
+        size = sum(len(b) for b, _ in images.blobs)
+        return (f"{out}: {stem}, {drawn:,} triangles drawn ({textured:,} textured, {len(images.blobs)} images, "
+                f"{size / 1e6:.1f} MB), {sum(len(t) for _, _, t in level.parts):,} collision triangles; "
+                f"{level.buildings} shrines")
+    glb.write(out, level.parts, generator=GENERATOR, extras=extras)
     triangles = sum(len(t) for _, _, t in level.parts)
     ground = sum(len(t) for n, _, t in level.parts if n.startswith("ground:"))
     line = f"{out}: {stem}, {triangles:,} triangles ({ground:,} ground) in {len(level.parts)} parts; {level.buildings} shrines"

@@ -162,6 +162,11 @@ class Look:
     surface: Surface | None = None
     #: Light along the outline the material adds (`rim_light`): (strength, sRGB colour); None for none.
     rim: tuple[float, tuple[float, float, float]] | None = None
+    #: How the image was made (Images.make's arguments but the tint, and the tint).
+    made: tuple | None = None
+    #: The vertex colour multiplies the image (the material's `extras.tintByVertexColor`): the map's per-object
+    #: tints ride in the vertices and the image stays one (world_parts).
+    tint_vertex: bool = False
 
 
 #: A hero material's rim light (`g_flRimLightScale` times the share of its surface its rim mask lets through) that
@@ -614,8 +619,9 @@ def resolve(material: dict, images: Images, uri_stem: str | None = None) -> Look
         # Translucent without alpha in its texture (a light cone, a haze card): nothing a texture can draw.
         if look.decal:
             return None
-    idx, avg = images.make(base, tint, mask, alpha=look.alpha == "MASK", cutoff=look.cutoff,
-                           glow=detail_glow(shader, texs, floats, vecs, flags))
+    glow = detail_glow(shader, texs, floats, vecs, flags)
+    idx, avg = images.make(base, tint, mask, alpha=look.alpha == "MASK", cutoff=look.cutoff, glow=glow)
+    look.made = ((base, mask, look.alpha == "MASK", look.cutoff, glow), tuple(tint))
     if avg is not None and min(avg) > 0.93 and mask and TINTED_FOLIAGE.search(name) and tint == (1.0, 1.0, 1.0):
         idx, avg = images.make(base, FOLIAGE_TINT, mask, alpha=look.alpha == "MASK", cutoff=look.cutoff)
     look.image = idx
@@ -709,6 +715,9 @@ class Prim:
     uv: np.ndarray | None
     color: np.ndarray | None  # sRGB 0..1, n x 3
     extra: dict
+    mesh: str = ""
+    #: The primitive's place in its mesh: for a world node's aggregate, the draw call its tint belongs to.
+    index: int = 0
 
 
 def _srgb(linear: np.ndarray) -> np.ndarray:
@@ -731,7 +740,8 @@ def prims(doc: dict, blob: bytes, scene: int | None = None):
         world = parent @ glb._local(node)
         if "mesh" in node:
             normal_m = np.linalg.inv(world[:3, :3]).T
-            for p in doc["meshes"][node["mesh"]]["primitives"]:
+            mesh = doc["meshes"][node["mesh"]]
+            for pi, p in enumerate(mesh["primitives"]):
                 if p.get("mode", 4) != 4:
                     continue
                 at = p["attributes"]
@@ -748,7 +758,7 @@ def prims(doc: dict, blob: bytes, scene: int | None = None):
                     c = acc(at["COLOR_0"]).astype(np.float32)
                     col = _srgb(c[:, :3])  # glTF vertex colours are linear
                 extra = {k: acc(v) for k, v in at.items() if k.startswith("_TEXCOORD_")}
-                yield Prim(node.get("name", ""), p.get("material"), placed, nrm, tris, uv, col, extra)
+                yield Prim(node.get("name", ""), p.get("material"), placed, nrm, tris, uv, col, extra, mesh.get("name", ""), pi)
         for c in node.get("children", []):
             yield from walk(c, world)
 
@@ -837,13 +847,18 @@ def classify(up: np.ndarray, look: Look, ground: float) -> np.ndarray:
 CLASSES = ("ground", "structure", "water")
 
 
-def world_parts(doc: dict, blob: bytes, images: Images, ground: float = 0.7, skip_node=None, stats: dict | None = None):
+def world_parts(doc: dict, blob: bytes, images: Images, ground: float = 0.7, skip_node=None, stats: dict | None = None,
+                tint=None):
     """
     Source2Viewer's export as textured parts: {(class, look key): Piece} and
     the looks, in the glTF frame of the export (the caller turns it into its
-    own frame). `skip_node(name)` leaves nodes out (a 3D skybox).
+    own frame). `skip_node(name)` leaves nodes out (a 3D skybox). `tint(prim)`
+    gives the sRGB tint the map sets on a primitive (a world node's per-object
+    or per-draw-call `m_vTintColor`, which the export leaves out), or None.
     """
     stems = uri_stems(doc)
+    tint_of = tint  # `tint` is a painted layer's vertex tint further down
+    tinted: dict = {}
     looks: dict[int, Look | None] = {}
     pieces: dict[tuple[str, str], Piece] = {}
     by_key: dict[str, Look] = {}
@@ -871,6 +886,16 @@ def world_parts(doc: dict, blob: bytes, images: Images, ground: float = 0.7, ski
         tris = p.triangles[keep]
         up = n[keep, 1] / ln[keep]  # glTF Y is the game's up
         vcol = p.color if p.color is not None else None
+        t = tint_of(p) if tint_of is not None else None
+        if t is not None and any(abs(float(c) - 1) > 1e-3 for c in t):
+            stats["tinted"] = stats.get("tinted", 0) + len(p.triangles)
+            if look.image is not None and not look.layers:
+                # The viewer draws a part's image alone, its vertex colour the fallback - unless the material says
+                # the vertex colour multiplies it: then the tint rides in the vertices and the image stays one. Baked
+                # into the image instead, a map's tints made 445 images 1,840.
+                look = vertex_tinted(look, tinted)
+            else:
+                vcol = (vcol if vcol is not None else np.ones((len(pos), 3), np.float32)) * np.asarray(t, np.float32)
         if look.layers:
             if look.blend == "dota":
                 w = blend_weights(p.extra, len(pos))
@@ -896,9 +921,12 @@ def world_parts(doc: dict, blob: bytes, images: Images, ground: float = 0.7, ski
                         uv = _uv(p.uv, layer) if p.uv is not None else None
                         pieces.setdefault((cname, key), Piece()).add(pos, tris[sel], uv, col)
             continue
-        col = np.tile(np.array(look.color, np.float32), (len(pos), 1))
-        if vcol is not None:
-            col = col * vcol
+        if look.tint_vertex:
+            col = np.tile(np.asarray(t, np.float32)[:3], (len(pos), 1))
+        else:
+            col = np.tile(np.array(look.color, np.float32), (len(pos), 1))
+            if vcol is not None:
+                col = col * vcol
         uv = _uv(p.uv, look) if p.uv is not None else None
         key = look.name + ("" if look.image is None else f"@{look.image}") + f"/{look.alpha}"
         by_key[key] = look
@@ -908,6 +936,22 @@ def world_parts(doc: dict, blob: bytes, images: Images, ground: float = 0.7, ski
             if sel.any():
                 pieces.setdefault((cname, key), Piece()).add(pos, tris[sel], uv, col)
     return pieces, by_key
+
+
+def vertex_tinted(look: Look, cache: dict) -> Look:
+    """`look` drawn with the map's tint in the vertex colour (`tint_vertex`): named apart, so its parts stay apart
+    from the untinted ones (whose vertex colour is the image's average, the fallback), once per material."""
+    import dataclasses
+
+    key = (look.name, look.image, look.alpha)
+    if key not in cache:
+        cache[key] = dataclasses.replace(look, name=f"{look.name} tinted", tint_vertex=True)
+    return cache[key]
+
+
+def _untinted(key: str) -> str:
+    """A part key without the tint vertex_tinted named it apart by, nor its image."""
+    return re.sub(r"@\d+", "", re.sub(r" tint(ed| [0-9a-f]{6})", "", key))
 
 
 #: Most triangles a level is written with; above it the biggest props are thinned (thin()). The playable shapes -
@@ -938,7 +982,12 @@ def thin(pieces: dict, looks: dict, budget: int = LEVEL_BUDGET, stats: dict | No
     total = sum(sum(len(t) for t in p.triangles) for p in pieces.values())
     if total <= budget:
         return pieces
-    big = {k: p for k, p in pieces.items() if sum(len(t) for t in p.triangles) > THIN_MIN and not looks[k[1]].layers
+    # A material the map tints per placement is split into a piece per tint: they count together.
+    size: dict = {}
+    for k, p in pieces.items():
+        g = (k[0], _untinted(k[1]))
+        size[g] = size.get(g, 0) + sum(len(t) for t in p.triangles)
+    big = {k: p for k, p in pieces.items() if size[(k[0], _untinted(k[1]))] > THIN_MIN and not looks[k[1]].layers
            and "#" not in k[1]}
     big_total = sum(sum(len(t) for t in p.triangles) for p in big.values())
     if not big_total:
@@ -947,7 +996,8 @@ def thin(pieces: dict, looks: dict, budget: int = LEVEL_BUDGET, stats: dict | No
     out = dict(pieces)
     for key, piece in big.items():
         pos, tris, uv, col = piece.arrays()
-        want = max(THIN_MIN // 4, int(len(tris) * ratio))
+        own = size[(key[0], _untinted(key[1]))]
+        want = max(int(len(tris) * THIN_MIN / 4 / own), int(len(tris) * ratio), min(len(tris), 16))
         look = looks[key[1]]
         new = Piece()
         if look.alpha != "OPAQUE":
@@ -1052,7 +1102,7 @@ class Writer:
 
     def material(self, look: Look, images: Images | None) -> int:
         key = (look.name, look.image, look.alpha, look.cutoff, look.double, look.color, look.opacity,
-               look.surface.key() if look.surface else None)
+               look.surface.key() if look.surface else None, look.tint_vertex)
         if key in self._mat:
             return self._mat[key]
         lin = [float(c) ** 2.2 for c in look.color]
@@ -1073,6 +1123,8 @@ class Writer:
             m["doubleSided"] = True
         if look.kind:
             m["extras"] = {"kind": look.kind}
+        if look.tint_vertex and "baseColorTexture" in pbr:
+            m.setdefault("extras", {})["tintByVertexColor"] = True
         self.materials.append(m)
         self._mat[key] = len(self.materials) - 1
         return self._mat[key]
@@ -1320,6 +1372,8 @@ class Materials:
             m["doubleSided"] = True
         if look.kind:
             m["extras"] = {"kind": look.kind}
+        if look.tint_vertex and "baseColorTexture" in pbr:
+            m.setdefault("extras", {})["tintByVertexColor"] = True
         self.materials.append(m)
         self._mat[(look_index, surface)] = len(self.materials) - 1
         return self._mat[(look_index, surface)]

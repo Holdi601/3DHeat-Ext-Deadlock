@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "heat3d-ext-deadlock"
-version = "0.3.0"
+version = "0.4.0"
 description = "Deadlock's map from your own install as a 3DHeat level, and Deadlock demos (.dem) as 3DHeat tables"
 readme = "README.md"
 license = { file = "LICENSE" }

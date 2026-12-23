@@ -12,6 +12,8 @@ import json
 import struct
 from pathlib import Path
 
+from urllib.parse import unquote
+
 import numpy as np
 
 _COMPONENT = {5120: np.int8, 5121: np.uint8, 5122: np.int16, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}
@@ -19,7 +21,10 @@ _WIDTH = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
 
 
 def read(path: str | Path) -> tuple[dict, bytes]:
-    """The JSON document and the binary chunk of a .glb."""
+    """The JSON document and the binary chunk of a .glb, or of a .gltf with its buffers in files beside it (joined
+    into one, the buffer views moved to match: Source2Viewer writes a world of 2 GiB or more only so)."""
+    if Path(path).suffix.lower() == ".gltf":
+        return _read_gltf(Path(path))
     data = Path(path).read_bytes()
     magic, _, length = struct.unpack_from("<III", data, 0)
     if magic != 0x46546C67:
@@ -36,6 +41,25 @@ def read(path: str | Path) -> tuple[dict, bytes]:
     if doc is None:
         raise ValueError(f"{path} has no JSON chunk")
     return doc, blob
+
+
+def _read_gltf(path: Path) -> tuple[dict, bytes]:
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    parts, starts, at = [], [], 0
+    for buf in doc.get("buffers", []):
+        uri = buf.get("uri", "")
+        if uri.startswith("data:"):
+            raise ValueError(f"{path}: embedded buffers are not read")
+        data = (path.parent / unquote(uri)).read_bytes()
+        pad = -len(data) % 8  # keep every buffer's start aligned for the arrays read from it
+        parts.append(data + b"\0" * pad)
+        starts.append(at)
+        at += len(data) + pad
+    for view in doc.get("bufferViews", []):
+        view["byteOffset"] = view.get("byteOffset", 0) + starts[view.get("buffer", 0)]
+        view["buffer"] = 0
+    doc["buffers"] = [{"byteLength": at}]
+    return doc, b"".join(parts)
 
 
 def _accessor(doc: dict, blob: bytes, index: int) -> np.ndarray:

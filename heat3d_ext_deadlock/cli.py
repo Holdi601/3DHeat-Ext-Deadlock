@@ -82,7 +82,7 @@ def cmd_level(args) -> int:
 
     try:
         line = level.export_map(args.map, args.out, game=args.game, source2viewer=args.source2viewer,
-                                detail=args.detail, say=say)
+                                detail=args.detail, say=say, textures=not args.no_textures)
     except FileNotFoundError as e:
         say(str(e))
         return 2
@@ -191,6 +191,8 @@ def main(argv: list[str] | None = None) -> int:
     where(p)
     p.add_argument("--detail", type=float, default=0.0,
                    help="vertex clustering cell in game units for walls and props (default 0: every triangle kept)")
+    p.add_argument("--no-textures", action="store_true",
+                   help="the collision mesh alone, untextured (before 0.4.0), not the world as the game draws it")
     p.set_defaults(run=cmd_level)
 
     p = sub.add_parser("layouts", help="walkers, guardians, patrons, shrines and spawns as <map>.layouts.json")

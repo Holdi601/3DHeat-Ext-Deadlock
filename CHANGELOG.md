@@ -1,12 +1,22 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
+- `level`: the map as the game draws it, in its textures. The world (`world.vwrld_c`) is exported by Source2Viewer
+  with its materials (as .gltf: the world is larger than a .glb holds), its sky and 3D skybox left out, cut to the
+  play area as before, and written as textured parts (ground, structure, water; decals and cut-out foliage kept)
+  in scene 0, with the shrines; the collision mesh stays in the file as a second scene, `collision`. Before, the
+  level was the untextured collision mesh. `--no-textures` writes the collision mesh alone, as before. Levels made before 0.4.0 count as outdated.
+- `level`: props, foliage and signs in the colour the map gives them. The world nodes' tints (`m_vTintColor`: one
+  per draw call of a merged mesh, one per scene object), which the glTF export leaves out, are read from the map's
+  world nodes and written as the parts' vertex colour, which the material says multiplies its image
+  (`extras.tintByVertexColor`, drawn by 3DHeat since its viewer change of 2026-12-23): one image per material
+  however many tints. Leaves the game keeps white in their texture and colours per tree were white.
+- A tint mask resized to its colour image keeps its weight where its alpha is 0 or low: each channel is
+  resized on its own (Pillow weights an RGBA picture's colour by its alpha, which dropped the tint there).
 - An extract that writes an empty or broken .glb (or any other empty file) is no longer recorded as
   installed: the map fails with "<file>: empty or broken glTF, not installed", and the status shows such a
   file already in the levels folder as `changed`, so the program offers to extract it again.
-- A tint mask resized to its colour image keeps its weight where its alpha is 0 or low: each channel is
-  resized on its own (Pillow weights an RGBA picture's colour by its alpha, which dropped the tint there).
 
 ## 0.3.0
 
