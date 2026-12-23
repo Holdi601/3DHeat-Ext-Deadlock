@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import struct
 from pathlib import Path
 
 import pytest
@@ -13,6 +14,14 @@ from heat3d_ext_deadlock.app import entry
 from heat3d_ext_deadlock.cli import DEMO_MAGIC
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def glb(payload: bytes = b"") -> bytes:
+    """A whole glTF 2.0 binary carrying `payload` (the app refuses an empty or broken .glb)."""
+    js = b'{"asset":{"version":"2.0"}}' + b" " * 1
+    b = payload + b"\0" * (-len(payload) % 4)
+    body = struct.pack("<II", len(js), 0x4E4F534A) + js + struct.pack("<II", len(b), 0x004E4942) + b
+    return struct.pack("<4sII", b"glTF", 2, 12 + len(body)) + body
 
 
 @pytest.fixture(autouse=True)
@@ -40,7 +49,7 @@ def no_source2viewer(monkeypatch):
 
     def lvl(name, out, game=None, say=print, **kw):
         assert (Path(game) / "game" / "citadel" / "gameinfo.gi").is_file()
-        Path(out).write_bytes(b"glb " + name.encode())
+        Path(out).write_bytes(glb(name.encode()))
         return f"{out}: {name}"
 
     def lay(name, out, game=None, **kw):
