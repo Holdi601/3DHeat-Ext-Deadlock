@@ -231,6 +231,7 @@ class Replay:
     cross_check: dict[str, Any] = field(default_factory=dict)
     #: What the check of the state bits found (`casts.state_bits`).
     states: dict[str, Any] = field(default_factory=dict)
+    casts: dict[str, int] = field(default_factory=dict)
 
 
 # ---------------------------------------------------------------- small pieces
@@ -340,6 +341,8 @@ class _Reader:
         self.modifiers: dict[int, tuple[int, int, int]] = {}  # table index -> (carrier, modifier, serial)
         self.stated: Counter = Counter()  # (carrier, fact) -> modifiers on that state it
         self.hits: list[tuple[int, int, int, int]] = []  # (tick, attacker index, ability's number, victim index)
+        self.used: list[tuple[int, int, str]] = []  # (tick, pawn index, ability) the game's own message of a cast
+        self.stopped: list[tuple[Event, Event]] = []  # a cast's end without a completion, and as it would be if it went off
         self.objects: list[WorldObject] = []
         self.live: dict[int, WorldObject] = {}
         self.unit_names: dict[int, list[tuple[int, str]]] = {}  # entity index -> [(tick, class)]
@@ -464,10 +467,14 @@ class _Reader:
         for event, value, how in rows:
             ev = Event(self.p.tick, 0.0, event, owner, other=how or kind, value=value, text=name,
                        dir=d if d[0] is not None and event in ("ability", "cast_start") else None)
-            if event == "ability":
+            went = ev if event == "ability" else None
+            if event == "cast_stop":
+                went = Event(self.p.tick, 0.0, "ability", owner, other=kind, text=name, dir=d if d[0] is not None else None)
+                self.stopped.append((ev, went))
+            if went:
                 lvl = casts.level(e.get("m_nUpgradeInfo"))
-                ev.value = None if lvl is None else float(lvl)
-                self._aimed(e, ev)
+                went.value = None if lvl is None else float(lvl)
+                self._aimed(e, went)
             self.events.append(ev)
 
     def _aimed(self, e: Any, ev: Event) -> None:
@@ -617,6 +624,10 @@ class _Reader:
             v, a = handle_index(m.victim), handle_index(m.attacker)
             if v is not None and a is not None:
                 self.hits.append((tick, a, m.ability_id, v))
+        elif name == "k_EUserMsg_ImportantAbilityUsed":
+            a = handle_index(m.caster)
+            if a is not None:
+                self.used.append((tick, a, m.ability_name))
         elif name == "k_EUserMsg_HeroKilled":
             self.kill_msgs.append((tick, m))
         elif name == "k_EUserMsg_BossKilled":
@@ -757,7 +768,7 @@ class _Reader:
 
 #: The game's messages the reader takes rows from (the keeper keeps every one).
 WANTED = {
-    "k_EUserMsg_Damage", "k_EUserMsg_AbilityNotify", "k_EUserMsg_HeroKilled", "k_EUserMsg_BossKilled", "GE_FireBullets", "k_EUserMsg_ChatMsg",
+    "k_EUserMsg_Damage", "k_EUserMsg_AbilityNotify", "k_EUserMsg_ImportantAbilityUsed", "k_EUserMsg_HeroKilled", "k_EUserMsg_BossKilled", "GE_FireBullets", "k_EUserMsg_ChatMsg",
     "k_EUserMsg_MapPing", "k_EUserMsg_MapLine", "k_EUserMsg_ItemPurchaseNotification", "k_EUserMsg_AbilitiesChanged",
     "k_EUserMsg_CurrencyChanged", "k_EUserMsg_BannedHeroes", "k_EUserMsg_GameOver",
 }  # fmt: skip
@@ -877,6 +888,18 @@ def _clock(clock: dict[int, float]) -> Callable[[int], float]:
     return at
 
 
+def _went_off(r: _Reader, rep: Replay) -> None:
+    """Casts against the game's own message of a signature ability used, which comes in the same tick. A channel that
+    is over in the tick it begins (a leap that strikes at once) never shows in the ability's fields: its cast looked
+    broken off, and only the message says it went off."""
+    said = set(r.used)
+    went = {id(stop): ev for stop, ev in r.stopped if (stop.tick, stop.slot, stop.text) in said}
+    r.events = [went.get(id(e), e) for e in r.events]
+    if said:
+        found = {(e.tick, e.slot, e.text) for e in r.events if e.event == "ability"}
+        rep.casts = {"saidByTheGame": len(said), "found": len(said & found)}
+
+
 def assemble(r: _Reader, path: Path, hz: float, tables: list[tuple[str, dict[str, int], bool]] | None = None) -> Replay:
     """The reader's raw takings as a Replay: positions in the world, players, events placed and credited."""
     at = _clock(r.clock)
@@ -895,6 +918,7 @@ def assemble(r: _Reader, path: Path, hz: float, tables: list[tuple[str, dict[str
     rep.players = _players(r, pawn_slot)
     by_slot = {p["slot"]: p for p in rep.players}
 
+    _went_off(r, rep)
     _pair_casts(r, origin)
     # Events: pawn indexes -> slots; message slots (stored as -(slot + 2)) -> slots; time on the game clock.
     brief(r.events)
@@ -1382,6 +1406,8 @@ def summary(rep: Replay) -> dict[str, Any]:
         check["crossCheck"] = rep.cross_check
     if rep.states:
         check["states"] = rep.states
+    if rep.casts:
+        check["casts"] = rep.casts
     return {
         "format": "heat3d-deadlock-match",
         "version": 1,

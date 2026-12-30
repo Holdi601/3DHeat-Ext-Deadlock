@@ -78,6 +78,9 @@ jump by them ([the columns every game shares](https://github.com/Holdi601/3DHeat
 object or hit of that ability within three seconds of the cast. Most abilities record neither, so most are paired; a cast
 that hit nothing has none.
 
+**Casts checked.** For a hero's own four abilities the game also sends a message when one is used.
+`selfCheck.casts` in the match document says how many of these messages have their `ability` row in the same tick.
+
 **Status.** A demo sends a hero's states as bits, and the game may renumber them with any update. The converter
 takes the numbers of your installed build (else those of the last build known to it) and compares them with what the
 demo says in other ways: riding a zip line, sliding, being in the shop. When these do not agree it writes no `status`

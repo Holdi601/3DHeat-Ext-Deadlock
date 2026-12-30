@@ -88,6 +88,7 @@ def _reader():
     rd.rejuv = {2: 0, 3: 1}
     rd.messages = 7
     rd.hits, rd.objects, rd.mask_rows, rd.unit_names = [], [], [], {}
+    rd.used, rd.stopped = [], []
     rd.seen_states = Counter()
     rd.name_of = {casts.token(n): n for n in ("ability_flask", "ability_wall")}
     return rd
@@ -270,6 +271,20 @@ def test_a_broken_off_cast_and_a_channel():
     _use(rd, 1174, a, m_bChanneling=False, m_flCastCompletedTime=18.0)
     assert [e.event for e in rd.events] == ["cast_start", "cast_stop", "cast_start", "ability", "channel_end"]
     assert rd.events[-1].value == 1.0  # seconds channelled
+
+
+def test_a_channel_over_at_once_is_no_broken_off_cast():
+    rd = _live()
+    a = _Entity(50, "ability_flask", m_hOwnerEntity=20, m_eAbilitySlot=0, m_flCastCompletedTime=0.0, m_nUpgradeInfo=1 << 16)
+    rd._ability(a, 0x01)
+    for begin, end in ((1010, 1027), (1050, 1055)):
+        _use(rd, begin, a, m_bInCastDelay=True)
+        _use(rd, end, a, m_bInCastDelay=False)
+    rd.used = [(1027, 20, "ability_flask")]  # the game says the first went off
+    rep = r.assemble(rd, Path("42.dem"), 8.0)
+    got = [(e.event, e.tick, e.value) for e in rep.events if e.event in ("cast_start", "cast_stop", "ability")]
+    assert got == [("cast_start", 1010, None), ("ability", 1027, 1.0), ("cast_start", 1050, None), ("cast_stop", 1055, None)]
+    assert rep.casts == {"saidByTheGame": 1, "found": 1}
 
 
 def test_an_objects_rows_and_its_end_belong_to_the_caster():
