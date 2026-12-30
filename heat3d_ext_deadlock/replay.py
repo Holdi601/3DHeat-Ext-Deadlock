@@ -62,6 +62,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from . import heat3d_check
 from . import heroes as hero_table
 from .source2 import handle_index
 
@@ -1029,11 +1030,14 @@ def write(rep: Replay, folder: str | Path) -> tuple[Path, Path]:
     folder.mkdir(parents=True, exist_ok=True)
     data = folder / f"{rep.match_id}.parquet"
     doc = folder / f"{rep.match_id}.match.json"
-    pq.write_table(table(rep), data, compression="snappy", row_group_size=256_000)
+    document = summary(rep)
+    # A Deadlock match ends with a Patron destroyed.
+    heroes = heat3d_check.with_outcome(table(rep), document.get("winner"), "objective")
+    pq.write_table(heat3d_check.stamp(heroes, document, "deadlock"), data, compression="snappy", row_group_size=256_000)
     if rep.units:
         pq.write_table(units_table(rep), folder / f"{rep.match_id}.units.parquet", compression="snappy",
                        row_group_size=256_000)
-    doc.write_text(json.dumps(summary(rep), ensure_ascii=False, default=str, separators=(",", ":")), encoding="utf-8")
+    doc.write_text(json.dumps(document, ensure_ascii=False, default=str, separators=(",", ":")), encoding="utf-8")
     return data, doc
 
 

@@ -117,7 +117,7 @@ def cmd_convert(args) -> int:
         say(f"no demo (.dem) found in {where}")
         return 2
     try:
-        from . import replay
+        from . import heat3d_check, replay
     except ImportError as e:
         say(f"{e}: install the tool with its dependencies (pip install .)")
         return 2
@@ -138,6 +138,7 @@ def cmd_convert(args) -> int:
             continue
         print(data)
         print(doc)
+        heat3d_check.report(data)
         done += 1
     if failed or (unread and done):
         return 1

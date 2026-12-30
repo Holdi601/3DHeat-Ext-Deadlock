@@ -150,7 +150,14 @@ def test_table_units_summary_and_write(tmp_path):
     assert s["format"] == "heat3d-deadlock-match" and s["winner"] == "Sapphire"
     assert s["objectives"][0]["what"] == "Walker"
     data, doc = r.write(rep, tmp_path)
-    assert pq.read_table(data).num_rows == t.num_rows
+    written = pq.read_table(data)
+    assert written.num_rows == t.num_rows
+    # Who won is on every row, and whether the demo is whole in the footer and the document.
+    assert {(x["team"], x["matchWon"]) for x in written.to_pylist() if x["team"] in ("Amber", "Sapphire")} <= {
+        ("Amber", 0), ("Sapphire", 1)}
+    verdict = json.loads(written.schema.metadata[b"heat3d_check"])
+    assert verdict["game"] == "deadlock" and {c["id"]: c["ok"] for c in verdict["checks"]}["winner"] is True
+    assert json.loads(doc.read_text(encoding="utf-8"))["selfCheck"]["check"] == verdict
     assert (tmp_path / "42.units.parquet").exists()
     assert json.loads(doc.read_text(encoding="utf-8"))["match"] == "42"
 

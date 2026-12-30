@@ -2,6 +2,11 @@
 
 ## 0.5.0 (unreleased)
 
+- Every conversion checks itself: are all people of the replay there, inside the map, moving at a plausible speed,
+  for the whole length, with their kills and the winner? The answer, `good` or `incomplete` with the reason, is in the
+  table's footer (`heat3d_check`), in the match document (`selfCheck.check`) and on one `HEAT3D_CHECK` line per file
+  (https://github.com/Holdi601/3DHeat/blob/main/docs/converters.md#the-verdict).
+- Who won is on every row: `won`, `matchWon`, `round`, `roundEndReason`.
 - Detail steps for maps: after the textured map is written its structures are cut into cells, each a placed kind
   whose finest shape is the map exactly as before and whose coarser shapes (about 1/4, 1/16, 1/64 of the triangles)
   are drawn with distance (3DHeat-GameFiles 1.7.0 `lod-steps`, now a dependency). 3DHeat's Level detail has real
