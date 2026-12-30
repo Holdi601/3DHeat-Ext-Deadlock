@@ -1,5 +1,6 @@
 {
   "spec": "heat3d_ext_deadlock.standalone_spec",
+  "hidden_imports": ["heat3d_gamefiles.lodcells"],
   "collect": ["gem"],
   "collect_submodules": ["numpy", "pyarrow", "google.protobuf"],
   "platforms": {

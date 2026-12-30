@@ -366,8 +366,11 @@ def export_map(
     detail: float = 0.0,
     say: Callable[[str], None] = lambda _: None,
     textures: bool = True,
+    lod_steps: bool = True,
 ) -> str:
-    """Writes the map's level to `out`; returns a line saying what it holds. With `textures` (the default) the world
+    """Writes the map's level to `out`; returns a line saying what it holds. With `lod_steps` (the default) the drawn
+    structures are then cut into cells with simplified shapes for the distance (3DHeat-GameFiles lod-steps). With
+    `textures` (the default) the world
     as the game draws it, in its textures, is what the viewer shows (scene 0) and the collision mesh a second scene
     (`collision`); without, the collision mesh alone, as before 0.4.0."""
     folder = install.game_folder(game)
@@ -440,6 +443,11 @@ def export_map(
         w.scenes[0]["name"] = "level"
         w.scenes[1]["name"] = "collision"
         w.write(out, extras={**extras, "heat3dLevelFormat": LEVEL_FORMAT})
+        if lod_steps:
+            # Detail steps for 3DHeat (3DHeat-GameFiles lod-steps): structures in cells with simplified shapes.
+            from heat3d_gamefiles.lodcells import add_lod_steps
+
+            add_lod_steps(out)
         size = sum(len(b) for b, _ in images.blobs)
         return (f"{out}: {stem}, {drawn:,} triangles drawn ({textured:,} textured, {len(images.blobs)} images, "
                 f"{size / 1e6:.1f} MB), {sum(len(t) for _, _, t in level.parts):,} collision triangles; "

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.0 (unreleased)
+
+- Detail steps for maps: after the textured map is written its structures are cut into cells, each a placed kind
+  whose finest shape is the map exactly as before and whose coarser shapes (about 1/4, 1/16, 1/64 of the triangles)
+  are drawn with distance (3DHeat-GameFiles 1.7.0 `lod-steps`, now a dependency). 3DHeat's Level detail has real
+  steps: Full is the map as before, triangle for triangle. `level --no-lod-steps` keeps one mesh. The collision scene
+  is unchanged; maps written before keep working (not outdated), `python -m heat3d_gamefiles lod-steps <map.glb>`
+  gives them steps.
+
 ## 0.4.0
 
 - `level`: the map as the game draws it, in its textures. The world (`world.vwrld_c`) is exported by Source2Viewer

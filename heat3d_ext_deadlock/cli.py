@@ -82,7 +82,8 @@ def cmd_level(args) -> int:
 
     try:
         line = level.export_map(args.map, args.out, game=args.game, source2viewer=args.source2viewer,
-                                detail=args.detail, say=say, textures=not args.no_textures)
+                                detail=args.detail, say=say, textures=not args.no_textures,
+                                lod_steps=not args.no_lod_steps)
     except FileNotFoundError as e:
         say(str(e))
         return 2
@@ -191,6 +192,8 @@ def main(argv: list[str] | None = None) -> int:
     where(p)
     p.add_argument("--detail", type=float, default=0.0,
                    help="vertex clustering cell in game units for walls and props (default 0: every triangle kept)")
+    p.add_argument("--no-lod-steps", action="store_true",
+                   help="keep the drawn map as one mesh (default: its structures in cells with simplified shapes for the distance, so 3DHeat's Level detail has steps; Full stays the map as written)")
     p.add_argument("--no-textures", action="store_true",
                    help="the collision mesh alone, untextured (before 0.4.0), not the world as the game draws it")
     p.set_defaults(run=cmd_level)
