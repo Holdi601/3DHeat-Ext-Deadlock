@@ -187,7 +187,10 @@ def write_pack(citadel: Path, tool: Path, out_dir: Path, *, source: str, only: l
             model_text = told.read_text("utf-8", "replace") if w["kind"] == "hero" and told.is_file() else ""
             graph = animgraph.graph_of(model_text)
             if load is not None and graph and load(graph) is not None:
-                plan, masks, came = moves.from_graph(plan, w["abilities"], animgraph.Player(graph, load), every_file)
+                try:
+                    plan, masks, came = moves.from_graph(plan, w["abilities"], animgraph.Player(graph, load), every_file)
+                except (AttributeError, IndexError, KeyError, TypeError, ValueError) as ex:  # a graph of a new shape
+                    say(f"  {w['id']}: animation graph not understood ({type(ex).__name__}: {ex}), clips are found by name")
                 parts_of = body_parts(tool, pak, model_text, tmp / "b") if masks else {}
             elif w["kind"] == "hero":
                 say(f"  {w['id']}: no animation graph read, its abilities' clips are found by name")

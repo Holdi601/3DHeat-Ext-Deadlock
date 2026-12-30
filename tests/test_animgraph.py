@@ -90,6 +90,22 @@ def test_a_hero_without_a_graph():
     assert animgraph.ability_clips(animgraph.Player("none", lambda name: None), "burst", ACTIONS) == {}
 
 
+def test_the_nearest_animation_of_a_blend():
+    def number(v):
+        return ("Float", node("ConstFloatNode", m_flValue=v))
+
+    def plays(blend):
+        g = animgraph.Graph({"m_pRootGraph": flow(node("PoseResultNode", [("Pose", blend)]))})
+        return [p.clip for p in animgraph.Player("x", lambda name: g).step()]
+
+    poses = [("Pose", clip("ahead", True)), ("Pose", clip("left", True)), ("Pose", clip("still", True))]
+    plane = node("Blend2DNode", [number(90.0), number(5.0), *poses], m_blendSpace={"m_points": [[0.0, 100.0], [100.0, 0.0], [0.0, 0.0]]})
+    assert plays(plane) == ["left"]
+    line = node("Blend1DNode", [number(90.0), ("Pose", clip("slow", True)), ("Pose", clip("fast", True))])
+    line["m_blendSpace"] = {"m_points": [{"m_flValue": v, "m_pinID": p["m_ID"]} for v, p in zip((0.0, 100.0), line["m_inputPins"][1:])]}
+    assert plays(line) == ["fast"]
+
+
 def test_an_unknown_condition_is_not_met():
     p = player()
     g = p.load("hero")

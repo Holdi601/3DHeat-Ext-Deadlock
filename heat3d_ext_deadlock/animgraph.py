@@ -114,15 +114,13 @@ class Player:
             return self._poses(g, flow, node, at, mask, adds or node.get("m_blendMode") in ADDS)
         if kind in ("Blend1DNode", "Blend2DNode"):
             points = (node.get("m_blendSpace") or {}).get("m_points") or []
-            inputs = [self._input(g, flow, node, i) or 0.0 for i in range(1 if kind == "Blend1DNode" else 2)]
-
-            def far(p):
-                v = p.get("m_flValue") if kind == "Blend1DNode" else p.get("m_value", p.get("m_vValue"))
-                v = v if isinstance(v, (list, tuple)) else [v or 0.0]
-                return sum((a - b) ** 2 for a, b in zip(v, inputs))
-
-            near = min(points, key=far, default=None)
-            pin = next((p for p in pins if near and p["m_ID"] == near.get("m_pinID")), pins[0] if pins else None)
+            if kind == "Blend1DNode":  # each point names its pin; in two dimensions they come in the pins' order
+                x = self._input(g, flow, node, 0) or 0.0
+                near = min(points, key=lambda p: abs((p.get("m_flValue") or 0.0) - x), default={}).get("m_pinID")
+                pin = next((p for p in pins if p["m_ID"] == near), pins[0] if pins else None)
+            else:
+                x, y = (self._input(g, flow, node, i) or 0.0 for i in (0, 1))
+                pin = min(zip(points, pins), key=lambda p: (p[0][0] - x) ** 2 + (p[0][1] - y) ** 2, default=(None, None))[1]
             return self._pin(g, flow, pin, at, mask, adds) if pin else []
         if kind.endswith("SelectorNode"):
             chosen = 0
