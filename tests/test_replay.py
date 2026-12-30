@@ -91,6 +91,8 @@ def _reader():
     rd.used, rd.stopped = [], []
     rd.seen_states = Counter()
     rd.name_of = {casts.token(n): n for n in ("ability_flask", "ability_wall")}
+    rd.effects = r.effects_mod.Effects()
+    rd.effect_names = {}
     return rd
 
 

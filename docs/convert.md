@@ -38,6 +38,7 @@ open a match in your match history and click **Download Replay**; it lands in
 | File | Holds |
 |---|---|
 | `<match>.parquet` | the table to open: every hero 8 times a second (`position` rows) and every event where it happened |
+| `<match>.effects.parquet` | every buff, debuff and shield on a hero or unit, one row each: `time`, `end`, `player` or `unit` it is on, `from` (the ability or item, by the game's name), `byPlayer`, `length` in seconds, `stacks`, `renewed`; an effect the demo gives no ability for has only its number (`effectId`) |
 | `<match>.units.parquet` | every other unit once a second: troopers, neutrals, the objectives (the lane Guardians too, which only demos have), summons |
 | `<match>.match.json` | the match: teams, winner, every player's line (name, hero, lane, souls, kills, deaths, assists, damage), deaths and objectives, and a self-check |
 | `<match>.packets.parquet`, `.entities.parquet`, `.strings.parquet` | everything else the demo holds, kept whole: every network message with what its protobuf says, every entity property change, every string table entry |

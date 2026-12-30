@@ -6,6 +6,9 @@
   for the whole length, with their kills and the winner? The answer, `good` or `incomplete` with the reason, is in the
   table's footer (`heat3d_check`), in the match document (`selfCheck.check`) and on one `HEAT3D_CHECK` line per file
   (https://github.com/Holdi601/3DHeat/blob/main/docs/converters.md#the-verdict).
+- Buffs and debuffs: every effect on every unit in `<match>.effects.parquet` (which ability or item it is from, who
+  caused it, how long, how many stacked), and what others put on a hero, or what runs out by itself, as `modifier` and
+  `modifier_end` rows in the table.
 - Who won is on every row: `won`, `matchWon`, `round`, `roundEndReason`.
 - `catalog`: a new command. Heroes, their abilities and the shop's items from the game's own scripts, with their
   English names, as `catalog.json`: cast range, cast time, channel, duration, cooldown, projectile speed, the shape of

@@ -79,6 +79,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from . import effects as effects_mod
 from . import heat3d_check
 from . import casts
 from . import heroes as hero_table
@@ -228,6 +229,8 @@ class Replay:
     info: dict[str, Any] = field(default_factory=dict)
     document: dict[str, Any] = field(default_factory=dict)
     completeness: dict[str, Any] = field(default_factory=dict)
+    #: Every buff, debuff and shield on a unit (`effects.py`), as the arguments of `effects.table`.
+    effects: tuple | None = None
     cross_check: dict[str, Any] = field(default_factory=dict)
     #: What the check of the state bits found (`casts.state_bits`).
     states: dict[str, Any] = field(default_factory=dict)
@@ -348,6 +351,8 @@ class _Reader:
         self.unit_names: dict[int, list[tuple[int, str]]] = {}  # entity index -> [(tick, class)]
         self.ability_names: dict[int, str] = {}
         self.chat: list[dict[str, Any]] = []
+        self.effects = effects_mod.Effects()
+        self.effect_names: dict[int, str] = {}
         self.match_id = 0
         self.winner: int | None = None
         self.messages = 0
@@ -849,8 +854,9 @@ def read(path: str | Path, hz: float = HZ, keep: str | Path | None = None,
         from .keep import Keeper, hook
 
         keeper = Keeper(p, keep, path.stem)
-    undo = [hook(p, keeper)] if keeper is not None else []
-    undo.append(_table_hook(reader.table_entries))
+    undo = [effects_mod.hook(p, reader.effects), _table_hook(reader.table_entries)]
+    if keeper is not None:
+        undo.append(hook(p, keeper))
     say(f"reading {path.name}")
     try:
         p.parse()
@@ -861,6 +867,7 @@ def read(path: str | Path, hz: float = HZ, keep: str | Path | None = None,
     finally:
         for restore in reversed(undo):
             restore()
+    reader.effect_names = effects_mod.names(p)
     replay = assemble(reader, path, hz, state_tables(p.deadlock_build, game))
     if not replay.states["passed"]:
         say("the demo does not bear out which state bit is which (another build of the game): no status rows")
@@ -950,6 +957,7 @@ def assemble(r: _Reader, path: Path, hz: float, tables: list[tuple[str, dict[str
     _named_targets(r, rep, pawn_slot)
     _object_rows(r, rep, pawn_slot, at, origin)
     _status_rows(r, rep, pawn_slot, at, tables or [("build 6965", casts.BITS_6965, False)])
+    _effects(r, rep, pawn_slot, at)
     rep.events.sort(key=lambda e: (e.tick, e.event))
     for u in r.unit_raw:
         tick, idx, cname, team, rx, ry, rz, hp, mhp, yaw, owner = u
@@ -1141,6 +1149,28 @@ def _boss_messages(r: _Reader, rep: Replay, pawn_slot: dict[int, int], at: Calla
         near = [e for e in rep.events if e.event == "objective_kill" and abs(e.tick - tick) <= TICK_RATE]
         if near and killer >= 0:
             near[0].slot = killer
+
+
+def _effects(r: _Reader, rep: Replay, pawn_slot: dict[int, int], at: Callable[[int], float]) -> None:
+    """
+    What was put on the heroes, as `modifier` and `modifier_end` rows at the hero it was on: everything somebody
+    else caused, and what of their own runs out. `text` is the ability or item it is from, `other` the hero (or
+    nothing: a unit) who caused it, `value` its length in seconds. What a hero always carries is in the sidecar only.
+    """
+    found = r.effects.all
+    if not found:
+        return
+    heroes = {p["slot"]: p.get("heroName", "") for p in rep.players}
+    for e in found:
+        slot = pawn_slot.get(e.unit, -1)
+        name = r.effect_names.get(e.ability)
+        if slot < 0 or not name or (e.caster in (None, e.unit) and e.length is None):
+            continue
+        other = "" if e.caster == e.unit else heroes.get(pawn_slot.get(e.caster, -1), "") if e.caster is not None else ""
+        for tick, what in ((e.start, "modifier"), (e.end, "modifier_end")):
+            if tick is not None:
+                rep.events.append(Event(tick, at(tick), what, slot, other=other, value=e.length, text=name))
+    rep.effects = (found, r.effect_names, at, pawn_slot, {p["slot"]: p.get("name", "") for p in rep.players}, rep.match_id)
 
 
 def _unit_name(cname: str) -> str:
@@ -1400,7 +1430,8 @@ def summary(rep: Replay) -> dict[str, Any]:
     check: dict[str, Any] = {}
     if rep.completeness:
         c = dict(rep.completeness)
-        c["sidecars"] = [*c.get("sidecars", []), *([f"{rep.match_id}.units.parquet"] if rep.units else [])]
+        c["sidecars"] = [*c.get("sidecars", []), *([f"{rep.match_id}.units.parquet"] if rep.units else []),
+                         *([f"{rep.match_id}.effects.parquet"] if rep.effects else [])]
         check["completeness"] = c
     if rep.cross_check:
         check["crossCheck"] = rep.cross_check
@@ -1434,7 +1465,7 @@ def summary(rep: Replay) -> dict[str, Any]:
 
 
 def write(rep: Replay, folder: str | Path) -> tuple[Path, Path]:
-    """`<match>.parquet`, `<match>.match.json` and `<match>.units.parquet` in `folder`."""
+    """`<match>.parquet`, `<match>.match.json`, `<match>.units.parquet` and `<match>.effects.parquet` in `folder`."""
     import pyarrow.parquet as pq
 
     folder = Path(folder)
@@ -1448,6 +1479,8 @@ def write(rep: Replay, folder: str | Path) -> tuple[Path, Path]:
     if rep.units:
         pq.write_table(units_table(rep), folder / f"{rep.match_id}.units.parquet", compression="snappy",
                        row_group_size=256_000)
+    if rep.effects:
+        effects_mod.write(folder / f"{rep.match_id}.effects.parquet", *rep.effects)
     doc.write_text(json.dumps(document, ensure_ascii=False, default=str, separators=(",", ":")), encoding="utf-8")
     return data, doc
 

@@ -57,8 +57,9 @@ MESSAGE_ENUMS = (
 GAME_MESSAGES = 300
 #: String tables whose values are protobufs: table -> class.
 STRING_CLASSES = {"userinfo": "CMsgPlayerInfo"}
-#: String tables the conversion reads besides those: names of entities (abilities), entity baselines.
-STRINGS_READ = {"EntityNames", "instancebaseline"}
+#: String tables the conversion reads besides those: names of entities (abilities), entity baselines, the effects on
+#: units (`effects.py`).
+STRINGS_READ = {"EntityNames", "instancebaseline", "ActiveModifiers"}
 #: Frames read whole into the match document.
 FRAMES_IN_DOCUMENT = {"DEM_FileHeader", "DEM_FileInfo"}
 #: Messages read whole into the match document.

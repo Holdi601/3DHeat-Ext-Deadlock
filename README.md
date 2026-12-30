@@ -144,6 +144,10 @@ objectives and spawns, by team and lane.
   `player`, `figure`, `hero`, `team` (Amber or Sapphire), `life`, `x`, `y`,
   `z`, `health`, `maxHealth`, `level`, `other`, `value`, `text`, `dirX..Z`,
   the hero's numbers, and `crouch`, `airborne`, `zipline` (1 while so).
+- `<match>.effects.parquet`: every buff, debuff and shield, one row each -
+  on whom, from which ability or item, by whom, from when to when. The ones
+  on heroes that others caused, or that run out, are also `modifier` and
+  `modifier_end` rows in the table.
 - `<match>.units.parquet`: every other unit once a second - troopers,
   neutrals, the objectives (with the lane Guardians, which only demos have),
   summons.

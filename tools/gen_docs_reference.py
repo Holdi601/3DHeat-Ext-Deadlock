@@ -45,6 +45,8 @@ def outputs():
             "### `<match>.units.parquet`", "", f"Footer kind `{d.UNIT_HINTS['kind']}`; extra columns "
             + cols(d.UNIT_HINTS["columns"]["extra"]) + ".", "",
             "### Kept whole", "", ", ".join(f"`<match>.{n}.parquet`" for n in keep.SIDECARS) + ".", "",
+            "### `<match>.effects.parquet`", "", "Every effect the game put on a unit: when it began and ended, on whom, by whom, "
+            "its ability, stacks and stated length.", "",
             "### `<match>.match.json`", "", "`selfCheck.completeness` counts what was read and kept, "
             "`selfCheck.crossCheck` the deaths and kills against the game's own scoreboard.", ""]
 

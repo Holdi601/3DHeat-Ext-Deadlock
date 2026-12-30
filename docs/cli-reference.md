@@ -142,6 +142,10 @@ Footer kind `deadlock-demo-units`; extra columns `name`, `class`, `team`, `healt
 
 `<match>.packets.parquet`, `<match>.entities.parquet`, `<match>.strings.parquet`.
 
+### `<match>.effects.parquet`
+
+Every effect the game put on a unit: when it began and ended, on whom, by whom, its ability, stacks and stated length.
+
 ### `<match>.match.json`
 
 `selfCheck.completeness` counts what was read and kept, `selfCheck.crossCheck` the deaths and kills against the game's own scoreboard.
