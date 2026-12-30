@@ -61,10 +61,27 @@ jump by them ([the columns every game shares](https://github.com/Holdi601/3DHeat
 | `vanish`, `reappear` | a hero gone for less than six seconds (carried, teleporting) | no death |
 | `objective_kill` | where the objective stood | Guardian, Walker, Base Guardian, Shrine, Patron, base sentry, Mid-Boss; credited to the last hero that damaged it |
 | `patron_phase`, `mid_boss_spawn`, `rejuvenator` | | the Patron's phases, the Mid-Boss, a team's Rejuvenator |
-| `ability` | the caster | the ability's game name in `text`, what it is in `other` (`ability`, `item`, `movement`, `weapon`), its slot in `value` |
+| `cast_start` | the caster | he begins to cast the ability in `text`; only abilities with a cast time have one |
+| `ability` | the caster | it goes off: the ability's game name in `text`, what it is in `other` (`ability`, `item`, `movement`, `weapon`), its level (1 to 4) in `value`, his look in `dirX..Z` |
+| `cast_stop` | the caster | a cast that ended without going off |
+| `channel_end` | the caster | a channelled ability ends, after `value` seconds; its `ability` row is where the channel begins |
+| `attack` | the hero | a melee swing, hit or not; `light` or `heavy` in `other` |
+| `status`, `status_end` | the hero | what is on him, in `text`: `stunned`, `slowed`, `rooted`, `silenced`, `disarmed`, `invisible`, `shielded`, ... |
+| `transform`, `transform_end` | the hero | he takes another form |
+| `ability_object`, `ability_object_end` | the object, as a row of its caster | something an ability put into the world (a projectile, an area, a wall, a turret): its number in `value`, its ability in `text`; one row whenever it moves |
 | `shot` | the muzzle | the bullet's direction in `dirX..Z`: tracers |
 | `damage`, `damaged` | attacker, victim | between heroes |
 | `souls`, `item_buy`, `item_sell`, `upgrade`, `chat`, `ping`, `map_line` | the player | the game's own messages |
+
+**Where and at whom.** `toX`, `toY`, `toZ` are the point an ability was aimed at and `target` the hero it was meant for.
+`toFrom` and `targetFrom` say how that is known: `recorded` by the demo with the ability, or `paired`, the first
+object or hit of that ability within three seconds of the cast. Most abilities record neither, so most are paired; a cast
+that hit nothing has none.
+
+**Status.** A demo sends a hero's states as bits, and the game may renumber them with any update. The converter
+takes the numbers of your installed build (else those of the last build known to it) and compares them with what the
+demo says in other ways: riding a zip line, sliding, being in the shop. When these do not agree it writes no `status`
+rows and says so; `selfCheck.states` in the match document has the figures.
 
 Positions are Deadlock's world units (an inch): x, y level, z up. A demo's heroes stand on the level
 [`level`](level.md) writes.

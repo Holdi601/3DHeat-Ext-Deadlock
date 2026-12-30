@@ -1,5 +1,7 @@
 """The command line on a made-up install: what it lists, and its exit status when there is nothing to read."""
 
+import json
+
 from heat3d_ext_deadlock import cli
 
 
@@ -57,3 +59,19 @@ def test_level_without_a_map(tmp_path, capsys):
                      "--source2viewer", str(tool)])
     assert code == 2
     assert "dl_nowhere.vpk" in capsys.readouterr().err
+
+
+def test_catalog_writes_what_the_scripts_say(tmp_path, capsys, monkeypatch):
+    from heat3d_ext_deadlock import figures
+
+    _install(tmp_path)
+    tool = tmp_path / "Source2Viewer-CLI.exe"
+    tool.write_bytes(b"")
+    args = ["catalog", "-o", str(tmp_path / "out" / "catalog.json"), "--game", str(tmp_path / "Deadlock"), "--source2viewer", str(tool)]
+    monkeypatch.setattr(figures, "read_scripts", lambda *a: ({}, {}, {}))
+    assert cli.main(args) == 1 and "read no hero" in capsys.readouterr().err
+    monkeypatch.setattr(figures, "read_scripts", lambda *a: (
+        {"hero_inferno": {"m_mapBoundAbilities": {"ESlot_Signature_1": "burst"}}}, {}, {"burst": {}}))
+    assert cli.main(args) == 0 and "1 heroes, 1 abilities, 0 items" in capsys.readouterr().out
+    doc = json.loads((tmp_path / "out" / "catalog.json").read_text("utf-8"))
+    assert doc["format"] == "3dheat-catalog" and doc["gameBuild"] == "6899"

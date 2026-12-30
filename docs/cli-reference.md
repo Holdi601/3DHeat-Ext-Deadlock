@@ -11,12 +11,13 @@ The other pages explain each command step by step. The standalone program's own 
 ## `heat3d-deadlock`
 
 ```text
-usage: heat3d-deadlock [-h] [--version] {list,level,layouts,convert,models} ...
+usage: heat3d-deadlock [-h] [--version]
+                       {list,level,layouts,convert,models,catalog} ...
 
 Deadlock's map and demos from your own install into 3DHeat
 
 positional arguments:
-  {list,level,layouts,convert,models}
+  {list,level,layouts,convert,models,catalog}
     list                where Deadlock and Source2Viewer's CLI are, the maps and the
                         replays saved
     level               the map as a level (.glb) under the demo tables
@@ -26,6 +27,8 @@ positional arguments:
                         .match.json, sidecars
     models              heroes and troopers with their animations as a local model
                         pack for the viewer
+    catalog             heroes, abilities and items with their names, radii, ranges
+                        and times
 
 options:
   -h, --help            show this help message and exit
@@ -50,7 +53,7 @@ options:
 
 ```text
 usage: heat3d-deadlock level [-h] -o OUT [--game GAME] [--source2viewer SOURCE2VIEWER]
-                             [--detail DETAIL]
+                             [--detail DETAIL] [--no-lod-steps] [--no-textures]
                              [map]
 
 positional arguments:
@@ -67,6 +70,11 @@ options:
                         then the current folder)
   --detail DETAIL       vertex clustering cell in game units for walls and props
                         (default 0: every triangle kept)
+  --no-lod-steps        keep the drawn map as one mesh (default: its structures in
+                        cells with simplified shapes for the distance, so 3DHeat's
+                        Level detail has steps; Full stays the map as written)
+  --no-textures         the collision mesh alone, untextured (before 0.4.0), not the
+                        world as the game draws it
 ```
 
 ### `heat3d-deadlock layouts`
@@ -122,7 +130,7 @@ options:
 
 ### `<match>.parquet`
 
-`time`, `tick`, `event`, `slot`, `player`, `figure`, `hero`, `team`, `life`, `x`, `y`, `z`, `health`, `maxHealth`, `level`, `other`, `value`, `text`, `dirX`, `dirY`, `dirZ`, `pitch`, `souls`, `unspentSouls`, `kills`, `deaths`, `assists`, `lastHits`, `denies`, `heroDamage`, `heroHealing`, `selfHealing`, `objectiveDamage`, `abilityPoints`, `killStreak`, `crouch`, `airborne`, `zipline`.
+`time`, `tick`, `event`, `slot`, `player`, `figure`, `hero`, `team`, `life`, `x`, `y`, `z`, `health`, `maxHealth`, `level`, `other`, `value`, `text`, `dirX`, `dirY`, `dirZ`, `target`, `targetFrom`, `toX`, `toY`, `toZ`, `toFrom`, `pitch`, `souls`, `unspentSouls`, `kills`, `deaths`, `assists`, `lastHits`, `denies`, `heroDamage`, `heroHealing`, `selfHealing`, `objectiveDamage`, `abilityPoints`, `killStreak`, `crouch`, `airborne`, `zipline`.
 
 Footer `heat3d` hints: kind `deadlock-demo`, axes {'up': 'z', 'flipX': False, 'flipY': True, 'flipZ': False, 'scale': 1}, entity size 32.
 

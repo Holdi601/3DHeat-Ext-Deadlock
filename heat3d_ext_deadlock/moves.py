@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import re
 
+from . import animgraph
+
 #: Clip name in the pack -> the game's animation names, the first the hero has; and whether it loops.
 STATES: dict[str, tuple[tuple[str, ...], bool]] = {
     "idle": (("weapon_stand_idle", "out_of_combat_stand_idle", "primary_idle_no_target", "idle_no_target", "primary_idle", "item_stand_idle"), True),
@@ -75,6 +77,45 @@ def folder_of(model: str, code: str, folders: dict[str, dict[str, str]]) -> str:
     if home in folders:
         near.append(home)
     return max(near, key=lambda f: (len(folders[f]), f == home), default="")
+
+
+def came_from(name: str, file: str) -> str:
+    """How a clip was found by its file's name: the hero's own casting for want of better, or a name that says it."""
+    stem = file.rsplit("/", 1)[-1].split(".")[0]
+    return "generic" if name.startswith("cast:") and stem.endswith(GENERIC_CAST) else "name"
+
+
+def from_graph(found: dict[str, tuple[str, bool]], abilities: dict[str, dict], player: animgraph.Player, entries) \
+        -> tuple[dict[str, tuple[str, bool]], dict[str, str], dict[str, str]]:
+    """`found` (`plan`) with what the hero's own animation graph plays for his signature abilities and a stun instead
+    of what file names suggest; also, per clip, the part of the body its layer moves and how it was found: `action`
+    (the graph, by the action the scripts name), `name`, or `generic` (the graph plays nothing for the ability: the
+    hero's own casting, so that something is seen)."""
+    out, masks = dict(found), {}
+    came = {name: came_from(name, f) for name, (f, _) in found.items()}
+
+    def put(name: str, p: animgraph.Playing) -> None:
+        if p.clip + "_c" in entries:
+            out[name], came[name] = (p.clip + "_c", p.loop), "action"
+            masks.pop(name, None)
+            if p.mask:
+                masks[name] = p.mask
+
+    for aid, a in abilities.items():
+        if not a.get("slot", "").startswith("ESlot_Signature"):
+            continue
+        played = animgraph.ability_clips(player, a.get("source") or aid, a.get("actions", {}), a.get("states", []))
+        played = {phase: p for phase, p in played.items() if p.clip + "_c" in entries}
+        if played:  # the graph knows it: nothing guessed stays beside it
+            for phase in ("cast", "channel"):
+                out.pop(f"{phase}:{aid}", None)
+                came.pop(f"{phase}:{aid}", None)
+        for phase, p in played.items():
+            put(f"{phase}:{aid}", p)
+    down = animgraph.under(player, base_action="knockdown_medium_loop")
+    if down:
+        put("stun", down[-1])
+    return out, masks, came
 
 
 def plan(have: dict[str, str], abilities: dict[str, dict]) -> dict[str, tuple[str, bool]]:

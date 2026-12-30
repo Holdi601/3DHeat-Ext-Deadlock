@@ -7,6 +7,24 @@
   table's footer (`heat3d_check`), in the match document (`selfCheck.check`) and on one `HEAT3D_CHECK` line per file
   (https://github.com/Holdi601/3DHeat/blob/main/docs/converters.md#the-verdict).
 - Who won is on every row: `won`, `matchWon`, `round`, `roundEndReason`.
+- `catalog`: a new command. Heroes, their abilities and the shop's items from the game's own scripts, with their
+  English names, as `catalog.json`: cast range, cast time, channel, duration, cooldown, projectile speed, the shape of
+  what an ability does (circle, line, cone, wall, a circle that grows) with the script's own value named behind each
+  number, what each upgrade adds, and which items raise range, radius or duration. Metres become game units at an inch a
+  unit, as the demos' own walls and ranges have them. What the scripts do not say is left out.
+- `convert`: casts whole. `cast_start` when a hero begins, `ability` when it goes off, `cast_stop` when it does not,
+  `channel_end` with the seconds channelled; where it was aimed (`toX..Z`) and at whom (`target`), said to be recorded by
+  the demo or paired with the hit that followed; what an ability puts into the world (`ability_object` until
+  `ability_object_end`); melee swings (`attack`); stunned, slowed, rooted, silenced and more (`status`, `status_end`);
+  a hero in another form (`transform`). The status bits differ between game builds, so they are proved against what the
+  demo says otherwise (riding a zip line, sliding, in the shop); without that proof the rows are left out and the match
+  document says so.
+- `convert`: an `ability` row's `value` is the ability's level (1 to 4). It was the slot, and read doubled: third and
+  fourth abilities were called `other` instead of `ability`. A channelled ability's row stands where the channel begins.
+- `models`: an ability's clips are those the hero's own animation graph plays for it (`cast:`, `channel:`, `release:`,
+  `active:` while its effect is on the hero, `end:`), no longer guessed from file names, with the part of the body they
+  move (`layer`) and the moment it goes off (`eventAt`); `stun` is a new clip. Each clip says how it was found (`from`:
+  `action`, `name`, or `generic` for the hero's ordinary casting where the graph plays nothing).
 - Detail steps for maps: after the textured map is written its structures are cut into cells, each a placed kind
   whose finest shape is the map exactly as before and whose coarser shapes (about 1/4, 1/16, 1/64 of the triangles)
   are drawn with distance (3DHeat-GameFiles 1.7.0 `lod-steps`, now a dependency). 3DHeat's Level detail has real

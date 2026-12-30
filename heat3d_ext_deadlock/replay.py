@@ -5,7 +5,7 @@ where.
 A Deadlock demo is a Source 2 demo, as a CS2 or Dota 2 one: Snappy-compressed
 protobuf frames, 64 ticks a second, with every networked entity's state as
 field deltas. It is read with gem's Source 2 reader (see `source2.py` for the
-five things set right for Deadlock) and Deadlock's own messages are read from
+six things set right for Deadlock) and Deadlock's own messages are read from
 Valve's definitions (`citadel_proto.py`). A demo is the server's recording
 (the game's replay download, or a match broadcast), so it has all twelve
 players every tick.
@@ -31,7 +31,23 @@ What becomes what
   cast time changing): an `ability` row at the caster, `text` the ability's
   game name (`citadel_ability_chrono_pulse_grenade`), `other` what it is
   (`ability` for the four hero abilities, `item`, `movement`, `weapon`),
-  `value` its slot.
+  `value` its level (1 unlocked, 2-4 with its upgrades), the direction the
+  hero looks. An ability with a channel goes off when the channel begins.
+  Around it `cast_start` (the cast animation begins), `cast_stop` (broken off
+  without going off) and `channel_end` (`value` the seconds channelled).
+  What a cast was aimed at (`toX`, `toY`, `toZ`) and the unit it hit
+  (`target`, a player's name or the `unit` of the units table) are given
+  where the demo holds them, with where from (`toFrom`, `targetFrom`):
+  `recorded` (the ability's own field) or `paired` (the first object it made,
+  the first unit its damage or effect reached, within three seconds).
+* What abilities put into the world (projectiles, walls, traps, turrets,
+  areas): `ability_object` rows, one where it appears and one per sample
+  while it moves, `value` its entity number, and an `ability_object_end`.
+* States of a hero (`status`, `status_end`: stunned, silenced, slowed ...)
+  from the game's own state bits, left out when the demo does not bear out
+  which bit is which (`casts.py`; `selfCheck.states` in the document).
+* Melee swings (`attack`, `other` light or heavy, hit or miss) and a hero's
+  other form (`transform`, `transform_end`).
 * Shots: every bullet the game sends (`GE_FireBullets`), a `shot` row at the
   muzzle with the shot's direction: tracers.
 * Damage between heroes, item buys and sells, ability upgrades, souls gained,
@@ -57,12 +73,14 @@ from __future__ import annotations
 import bisect
 import json
 import math
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from . import heat3d_check
+from . import casts
 from . import heroes as hero_table
 from .source2 import handle_index
 
@@ -104,7 +122,7 @@ PAWN_FIELDS = (
     "CBodyComponent.m_cellX", "CBodyComponent.m_cellY", "CBodyComponent.m_cellZ",
     "CBodyComponent.m_vecX", "CBodyComponent.m_vecY", "CBodyComponent.m_vecZ",
     "m_angEyeAngles", "m_iHealth", "m_iMaxHealth", "m_lifeState", "m_iTeamNum", "m_nLevel", "m_nHeroID",
-    "m_pMovementServices.m_bDucked", "m_fFlags", "m_eZipLineLaneColor",
+    "m_pMovementServices.m_bDucked", "m_fFlags", "m_eZipLineLaneColor", "m_bInItemShopZone",
 )  # fmt: skip
 CONTROLLER_FIELDS = {
     "souls": "m_iGoldNetWorth", "unspentSouls": "m_iGold", "kills": "m_iPlayerKills", "deaths": "m_iDeaths",
@@ -114,6 +132,28 @@ CONTROLLER_FIELDS = {
 }  # fmt: skip
 #: The hero state's columns in the table after the fixed ones (numbers).
 STATE_COLUMNS = ("pitch", *CONTROLLER_FIELDS, "crouch", "airborne", "zipline")
+#: The words of the pawn's state bits: those the server sets, those the client predicts too.
+MASK_FIELDS = tuple(f"m_pModifierProp.m_bvEnabled{which}StateMask.{k:04d}" for which in ("", "Predicted")
+                    for k in range(casts.WORDS))
+CAST_FIELDS = ("m_flCastCompletedTime", "m_bInCastDelay", "m_bChanneling", "m_eAbilitySlot")
+#: Fields of an ability that name its target and the place it is aimed at.
+TARGET_FIELDS = ("m_hTarget", "m_hGrabTarget")
+AIM_FIELDS = ("m_vTargetPosition", "m_vLookTarget")
+#: Fields of an object in the world that lead to the ability it is from.
+SOURCE_FIELDS = ("m_hAbility", "m_hAbilityOwner", "m_hOwnerEntity")
+#: Objects that name no ability: the class says which one.
+OBJECT_ABILITY = {
+    "CCitadel_FissureWall": "citadel_ability_fissure_wall", "CCitadel_Priest_SlideTrap": "ability_priest_beartrap",
+    "CCitadelBulletTimeWarp": "citadel_ability_chrono_time_wall",
+}  # fmt: skip
+#: The class of an area an ability keeps in the world; its modifier names the ability.
+AREA_CLASS = "CBaseEntity"
+#: An object that moved less than this (game units) since its last row stands.
+MOVED = 1.0
+#: The swing types of a held melee attack (`m_eCurrentAttackType`): the tap, and the two charged ones.
+SWINGS = {1: "light", 2: "heavy", 3: "heavy"}
+#: Abilities that change the hero's form while a field of theirs is on: script name -> the form.
+FORMS = {"ability_werewolf_transformation": "werewolf"}
 #: The pawn's flag bit for standing on something (`m_fFlags`, as in every Source game).
 ON_GROUND = 1
 
@@ -156,6 +196,24 @@ class Event:
     value: float | None = None
     text: str = ""
     dir: tuple[float, float, float] | None = None
+    target: str = ""
+    target_from: str = ""
+    to: tuple[float, float, float] | None = None
+    to_from: str = ""
+
+
+@dataclass
+class WorldObject:
+    """Something an ability put into the world: its rows as (tick, x, y, z), raw (the cells' origin not taken off)."""
+
+    index: int
+    entity: Any
+    born: int
+    ability: str | int | None  # its script name, or the number of that name
+    owner: int | None  # the caster's pawn index
+    still: bool = False  # an area or a placed thing, not a projectile
+    rows: list[tuple[int, float, float, float]] = field(default_factory=list)
+    gone: int | None = None
 
 
 @dataclass
@@ -171,6 +229,8 @@ class Replay:
     document: dict[str, Any] = field(default_factory=dict)
     completeness: dict[str, Any] = field(default_factory=dict)
     cross_check: dict[str, Any] = field(default_factory=dict)
+    #: What the check of the state bits found (`casts.state_bits`).
+    states: dict[str, Any] = field(default_factory=dict)
 
 
 # ---------------------------------------------------------------- small pieces
@@ -270,7 +330,19 @@ class _Reader:
         self.game_over: dict[str, Any] = {}
         self.game_over_tick: int | None = None
         self.rejuv = {2: 0, 3: 0}
-        self.cast: dict[int, float] = {}
+        self.casts: dict[int, casts.Cast] = {}
+        self.ability_owner: dict[int, int | None] = {}  # ability entity -> its hero's pawn index
+        self.name_of: dict[int, str] = {}  # an ability name's number -> the name
+        self.sliding: dict[int, bool] = {}
+        self.masks: dict[int, int] = {}
+        self.mask_rows: list[tuple[int, int, int]] = []  # (tick, pawn index, state bits)
+        self.seen_states: Counter = Counter()  # (state bits, facts) -> samples
+        self.modifiers: dict[int, tuple[int, int, int]] = {}  # table index -> (carrier, modifier, serial)
+        self.stated: Counter = Counter()  # (carrier, fact) -> modifiers on that state it
+        self.hits: list[tuple[int, int, int, int]] = []  # (tick, attacker index, ability's number, victim index)
+        self.objects: list[WorldObject] = []
+        self.live: dict[int, WorldObject] = {}
+        self.unit_names: dict[int, list[tuple[int, str]]] = {}  # entity index -> [(tick, class)]
         self.ability_names: dict[int, str] = {}
         self.chat: list[dict[str, Any]] = []
         self.match_id = 0
@@ -280,8 +352,13 @@ class _Reader:
         parser._on_entity_filtered(self._controller, class_names=(CONTROLLER,))
         parser._on_entity_filtered(self._rules, class_names=(RULES,))
         parser._on_entity_filtered(self._unit, class_prefixes=UNIT_PREFIXES)
-        parser._on_entity_fields(self._ability, required_fields=("m_flCastCompletedTime",),
-                                 changed_fields=("m_flCastCompletedTime",))
+        parser._on_entity_fields(self._ability, required_fields=("m_flCastCompletedTime",), changed_fields=CAST_FIELDS)
+        self.plan_mask = FieldAccessPlan(MASK_FIELDS)
+        for call, name in ((self._state, MASK_FIELDS[0]), (self._slide, "m_bIsSliding"), (self._swing, "m_bUsingThisMelee"),
+                           (self._form, "m_bIsTransformed")):
+            parser._on_entity_fields(call, required_fields=(name,), changed_fields=MASK_FIELDS if call == self._state else (name,))
+        # A field that never changes: called when an entity appears and goes, not each time it moves.
+        parser._on_entity_fields(self._object, required_fields=("CBodyComponent.m_cellX",), changed_fields=("m_flCreateTime",))
         parser.on_tick_start(self._tick)
         parser.game_messages.append(self._message)
 
@@ -329,6 +406,8 @@ class _Reader:
             self.units.pop(idx, None)
             return
         self.units[idx] = e
+        if op & 0x01:
+            self.unit_names.setdefault(idx, []).append((self.p.tick, cname))
         if cname in OBJECTIVES:
             hp = e.get("m_iHealth")
             life = e.get("m_lifeState")
@@ -358,24 +437,154 @@ class _Reader:
                                  other=OBJECTIVES[cname], text=TEAMS.get(team, "") if isinstance(team, int) else ""))
 
     def _ability(self, e: Any, op: Any) -> None:
-        if op & 0x04:
-            return
-        t = e.get("m_flCastCompletedTime")
         idx = e.get_index()
-        before = self.cast.get(idx)
-        self.cast[idx] = t
-        if before is None or not t or t <= (before or 0):
+        if op & 0x04:
+            self.casts.pop(idx, None)
+            self.ability_owner.pop(idx, None)
             return
         owner = handle_index(e.get("m_hOwnerEntity"))
-        if owner is None or owner not in self.pawns:
-            return
-        name = self.ability_names.get(idx)
-        if name is None:
-            name = self._entity_name(e) or e.get_class_name()
-            self.ability_names[idx] = name
         slot = e.get("m_eAbilitySlot")
-        self.events.append(Event(self.p.tick, 0.0, "ability", owner, other=ability_kind(name, slot),
-                                 value=float(slot) if isinstance(slot, int) else None, text=name))
+        if op & 0x01 or idx not in self.casts:
+            name = self.ability_names[idx] = self._entity_name(e) or e.get_class_name()
+            self.name_of[casts.token(name)] = name
+            self.ability_owner[idx] = owner
+            self.casts[idx] = casts.Cast(e.get("m_flCastCompletedTime") or 0.0, bool(e.get("m_bInCastDelay")),
+                                         bool(e.get("m_bChanneling")), self._now(), slot if _signature(slot) else None)
+            return
+        cast = self.casts[idx]
+        if _signature(slot):
+            cast.slot = slot
+        rows = cast.step(e.get("m_flCastCompletedTime"), e.get("m_bInCastDelay"), e.get("m_bChanneling"), self._now())
+        if not rows or owner not in self.pawns:
+            return
+        name = self.ability_names[idx]
+        kind = ability_kind(name, slot if cast.slot is None else cast.slot)
+        look_at = self.pawns[owner].get("m_angEyeAngles") if self.pawns[owner] is not None else None
+        d = look(look_at[1], look_at[0]) if look_at else (None, None, None)
+        for event, value, how in rows:
+            ev = Event(self.p.tick, 0.0, event, owner, other=how or kind, value=value, text=name,
+                       dir=d if d[0] is not None and event in ("ability", "cast_start") else None)
+            if event == "ability":
+                lvl = casts.level(e.get("m_nUpgradeInfo"))
+                ev.value = None if lvl is None else float(lvl)
+                self._aimed(e, ev)
+            self.events.append(ev)
+
+    def _aimed(self, e: Any, ev: Event) -> None:
+        """The target and the place the ability itself names, where it has such fields."""
+        for f in TARGET_FIELDS:
+            hit = handle_index(e.get(f))
+            if hit is not None:
+                ev.target, ev.target_from = f"#{hit}", "recorded"  # named when the match is put together
+                break
+        for f in AIM_FIELDS:
+            v = e.get(f)
+            if v is not None and all(math.isfinite(c) and abs(c) < 1e6 for c in v) and any(v):
+                ev.to, ev.to_from = (float(v[0]), float(v[1]), float(v[2])), "recorded"
+                break
+
+    def _slide(self, e: Any, op: Any) -> None:
+        owner = handle_index(e.get("m_hOwnerEntity"))
+        if owner is not None:
+            self.sliding[owner] = bool(e.get("m_bIsSliding")) and not op & 0x04
+
+    def _swing(self, e: Any, op: Any) -> None:
+        owner = handle_index(e.get("m_hOwnerEntity"))
+        if op & 0x05 or not e.get("m_bUsingThisMelee") or owner not in self.pawns:
+            return
+        self.events.append(Event(self.p.tick, 0.0, "attack", owner, other=SWINGS.get(e.get("m_eCurrentAttackType"), ""),
+                                 text=self.ability_names.get(e.get_index(), "")))
+
+    def _form(self, e: Any, op: Any) -> None:
+        owner = handle_index(e.get("m_hOwnerEntity"))
+        form = FORMS.get(self.ability_names.get(e.get_index(), ""))
+        if op & 0x05 or form is None or owner not in self.pawns:
+            return
+        self.events.append(Event(self.p.tick, 0.0, "transform" if e.get("m_bIsTransformed") else "transform_end", owner, text=form))
+
+    # ------------------------------------------------------------ states
+
+    def _state(self, e: Any, op: Any) -> None:
+        if e.get_class_name() != PAWN or op & 0x04:
+            return
+        idx = e.get_index()
+        g = e._get_resolved
+        words = [g(f) for f in e._resolve_fields(self.plan_mask)]
+        mask = casts.mask_of(words[:casts.WORDS], words[casts.WORDS:])
+        if mask != self.masks.get(idx, 0):
+            self.masks[idx] = mask
+            self.mask_rows.append((self.p.tick, idx, mask))
+
+    def table_entries(self, table: Any, items: Any) -> None:
+        """Entries the stream set in a string table: of `ActiveModifiers`, who carries what from whose ability."""
+        if table.name != "ActiveModifiers":
+            return
+        for item in items:
+            if not item.value:
+                continue
+            m = casts.modifier_entry(item.value)
+            before = self.modifiers.get(item.index)
+            on = m.get(casts.ENTRY_KIND) == casts.ENTRY_ON
+            carrier = handle_index(m.get(casts.ENTRY_PARENT))
+            now = (carrier, m.get(casts.ENTRY_MODIFIER), m.get(casts.ENTRY_SERIAL)) if on and carrier is not None else None
+            if now == before:
+                continue
+            for entry, by in ((before, -1), (now, 1)):
+                fact = casts.FACT_MODIFIERS.get(entry[1]) if entry else None
+                if fact:
+                    self.stated[entry[0], fact] += by
+            if now is None:
+                self.modifiers.pop(item.index, None)
+                continue
+            self.modifiers[item.index] = now
+            caster, ability = handle_index(m.get(casts.ENTRY_CASTER)), m.get(casts.ENTRY_ABILITY)
+            if caster is not None and ability:
+                self.hits.append((self.p.tick, caster, ability, carrier))
+
+    # ------------------------------------------------------------ objects
+
+    def _object(self, e: Any, op: Any) -> None:
+        idx = e.get_index()
+        if op & 0x04:
+            o = self.live.pop(idx, None)
+            if o is not None:
+                self._moved(o)
+                o.gone = self.p.tick
+            return
+        cname = e.get_class_name()
+        if not op & 0x01 or cname == PAWN or idx in self.casts:
+            return
+        ability: str | int | None = e.get("m_abilityID") or None
+        owner = handle_index(e.get("m_hOwnerEntity"))
+        still = ability is None
+        for f in SOURCE_FIELDS if ability is None else ():
+            source = handle_index(e.get(f))
+            if source in self.ability_owner:
+                ability, owner = self.ability_names[source], self.ability_owner[source]
+                break
+        if ability is None:
+            ability = OBJECT_ABILITY.get(cname)
+            if ability is None and cname != AREA_CLASS:
+                return
+        if owner in self.ability_owner:
+            owner = self.ability_owner[owner]
+        if owner not in self.pawns and isinstance(ability, str):
+            # The object names nobody: the one hero in the match with this ability.
+            of = {self.ability_owner[i] for i, n in self.ability_names.items() if n == ability and i in self.ability_owner}
+            owner = of.pop() if len(of) == 1 else None
+        o = WorldObject(idx, e, self.p.tick, ability, owner, still)
+        self._moved(o)
+        if o.rows:
+            self.live[idx] = o
+            self.objects.append(o)
+
+    def _moved(self, o: WorldObject) -> None:
+        """A row for the object where it is now, if it is not where its last row has it (or fixed to another entity)."""
+        if handle_index(o.entity.get("CBodyComponent.m_hParent")) is not None:
+            return
+        at = self._pos(o.entity, self.plan_unit)
+        if at is not None and (not o.rows or max(abs(a - b) for a, b in zip(at, o.rows[-1][1:])) > MOVED):
+            o.rows.append((self.p.tick, *at))
 
     def _entity_name(self, e: Any) -> str:
         i = e.get("m_pEntity.m_nameStringTableIndex")
@@ -402,6 +611,12 @@ class _Reader:
             v, a = m.entindex_victim, m.entindex_attacker
             if v >= 0 and a >= 0:
                 self.damage.setdefault(v, []).append((tick, a, int(m.damage)))
+                if m.ability_id:
+                    self.hits.append((tick, a, m.ability_id, v))
+        elif name == "k_EUserMsg_AbilityNotify":
+            v, a = handle_index(m.victim), handle_index(m.attacker)
+            if v is not None and a is not None:
+                self.hits.append((tick, a, m.ability_id, v))
         elif name == "k_EUserMsg_HeroKilled":
             self.kill_msgs.append((tick, m))
         elif name == "k_EUserMsg_BossKilled":
@@ -488,8 +703,13 @@ class _Reader:
                 for k, (name, _) in enumerate(CONTROLLER_FIELDS.items()):
                     extra[name] = c._get_resolved(cf[k])
             extra.update(posture(g(f[13]), g(f[14]), g(f[15])))
+            facts = {"USING_ZIPLINE": g(f[15]), "IN_SHOP": g(f[16]), "SLIDING": self.sliding.get(idx),
+                     "STUNNED": self.stated[idx, "STUNNED"] > 0, "BARRIER_ACTIVE": self.stated[idx, "BARRIER_ACTIVE"] > 0}
+            self.seen_states[self.masks.get(idx, 0), sum(1 << k for k, n in enumerate(casts.FACTS) if facts[n])] += 1
             self.raw.append((tick, slot, idx, cx * CELL + vx, cy * CELL + vy, cz * CELL + vz, g(f[7]), g(f[8]), g(f[11]),
                              ang[1], ang[0], g(f[10]), extra))
+        for o in self.live.values():
+            self._moved(o)
         if tick - self.last_unit_tick >= TICK_RATE:
             self.last_unit_tick = tick
             for idx, e in list(self.units.items()):
@@ -537,10 +757,15 @@ class _Reader:
 
 #: The game's messages the reader takes rows from (the keeper keeps every one).
 WANTED = {
-    "k_EUserMsg_Damage", "k_EUserMsg_HeroKilled", "k_EUserMsg_BossKilled", "GE_FireBullets", "k_EUserMsg_ChatMsg",
+    "k_EUserMsg_Damage", "k_EUserMsg_AbilityNotify", "k_EUserMsg_HeroKilled", "k_EUserMsg_BossKilled", "GE_FireBullets", "k_EUserMsg_ChatMsg",
     "k_EUserMsg_MapPing", "k_EUserMsg_MapLine", "k_EUserMsg_ItemPurchaseNotification", "k_EUserMsg_AbilitiesChanged",
     "k_EUserMsg_CurrencyChanged", "k_EUserMsg_BannedHeroes", "k_EUserMsg_GameOver",
 }  # fmt: skip
+
+
+def _signature(slot: Any) -> bool:
+    """One of the hero's four ability slots."""
+    return isinstance(slot, int) and 0 <= slot <= 3
 
 
 def _map_line(m: Any) -> tuple[int, float, float, float] | None:
@@ -559,8 +784,48 @@ def _map_line(m: Any) -> tuple[int, float, float, float] | None:
 # ---------------------------------------------------------------- assembling
 
 
+def _table_hook(call: Callable[[Any, Any], None]) -> Callable[[], None]:
+    """`call` for every string table entry the stream sets, after gem has set it; returns what undoes it."""
+    import gem.state.string_table as gst
+
+    before = gst._apply_items
+
+    def applying(table: Any, items: Any) -> None:
+        items = list(items)
+        before(table, items)
+        call(table, items)
+
+    gst._apply_items = applying
+
+    def restore() -> None:
+        gst._apply_items = before
+
+    return restore
+
+
+def state_tables(build: int, game: str | None = None) -> list[tuple[str, dict[str, int], bool]]:
+    """Tables of the state bits to try on a demo of `build`: the installed game's when it is the same build, the one
+    kept here, then the installed game's of another build (a demo newer than this tool)."""
+    from . import install
+
+    kept = ("build 6965", casts.BITS_6965, build == 6965)
+    if build == 6965:
+        return [kept]
+    try:
+        folder = install.game_folder(game)
+        bits = casts.bits_from_library(folder / "bin" / "win64" / "client.dll")
+        have = install.game_build(folder)
+    except (OSError, ValueError):
+        return [kept]
+    if not bits:
+        return [kept]
+    own = str(have) == str(build)
+    installed = (f"installed build {have}", bits, own)
+    return [installed, kept] if own else [kept, installed]
+
+
 def read(path: str | Path, hz: float = HZ, keep: str | Path | None = None,
-         say: Callable[[str], None] = lambda _: None) -> Replay:
+         say: Callable[[str], None] = lambda _: None, game: str | None = None) -> Replay:
     """One demo read whole; with `keep` (a folder), everything else it holds written beside (`keep.py`)."""
     from . import source2
 
@@ -573,7 +838,8 @@ def read(path: str | Path, hz: float = HZ, keep: str | Path | None = None,
         from .keep import Keeper, hook
 
         keeper = Keeper(p, keep, path.stem)
-    restore = hook(p, keeper) if keeper is not None else (lambda: None)
+    undo = [hook(p, keeper)] if keeper is not None else []
+    undo.append(_table_hook(reader.table_entries))
     say(f"reading {path.name}")
     try:
         p.parse()
@@ -582,8 +848,11 @@ def read(path: str | Path, hz: float = HZ, keep: str | Path | None = None,
             keeper.abandon()
         raise
     finally:
-        restore()
-    replay = assemble(reader, path, hz)
+        for restore in reversed(undo):
+            restore()
+    replay = assemble(reader, path, hz, state_tables(p.deadlock_build, game))
+    if not replay.states["passed"]:
+        say("the demo does not bear out which state bit is which (another build of the game): no status rows")
     if keeper is not None:
         replay.completeness = keeper.finish(_clock(reader.clock), replay.match_id)
         replay.document.update(keeper.document)
@@ -608,7 +877,7 @@ def _clock(clock: dict[int, float]) -> Callable[[int], float]:
     return at
 
 
-def assemble(r: _Reader, path: Path, hz: float) -> Replay:
+def assemble(r: _Reader, path: Path, hz: float, tables: list[tuple[str, dict[str, int], bool]] | None = None) -> Replay:
     """The reader's raw takings as a Replay: positions in the world, players, events placed and credited."""
     at = _clock(r.clock)
     origin = pick_origin([row[5] for row in r.raw[:2000]])
@@ -626,11 +895,12 @@ def assemble(r: _Reader, path: Path, hz: float) -> Replay:
     rep.players = _players(r, pawn_slot)
     by_slot = {p["slot"]: p for p in rep.players}
 
+    _pair_casts(r, origin)
     # Events: pawn indexes -> slots; message slots (stored as -(slot + 2)) -> slots; time on the game clock.
     brief(r.events)
     for e in r.events:
         e.time = at(e.tick)
-        if e.event in ("death", "respawn", "ability", "vanish", "reappear"):
+        if e.event in AT_PAWN:
             pawn = e.slot
             e.slot = pawn_slot.get(pawn, -1)
             if e.event == "death":
@@ -653,6 +923,9 @@ def assemble(r: _Reader, path: Path, hz: float) -> Replay:
     rep.events = [e for e in rep.events if e.event != "shot" or e.slot >= 0]
     _hero_damage(r, rep, pawn_slot, at)
     _boss_messages(r, rep, pawn_slot, at)
+    _named_targets(r, rep, pawn_slot)
+    _object_rows(r, rep, pawn_slot, at, origin)
+    _status_rows(r, rep, pawn_slot, at, tables or [("build 6965", casts.BITS_6965, False)])
     rep.events.sort(key=lambda e: (e.tick, e.event))
     for u in r.unit_raw:
         tick, idx, cname, team, rx, ry, rz, hp, mhp, yaw, owner = u
@@ -672,6 +945,110 @@ def assemble(r: _Reader, path: Path, hz: float) -> Replay:
     rep.info["gameOverTime"] = round(at(r.game_over_tick), 2) if r.game_over_tick is not None else None
     rep.cross_check = _cross_check(rep, r.game_over_tick)
     return rep
+
+
+#: Events the reader stores by the hero's pawn index.
+AT_PAWN = ("death", "respawn", "ability", "vanish", "reappear", "cast_start", "cast_stop", "channel_end", "attack",
+           "transform", "transform_end")
+
+
+def _number(r: _Reader, ability: str | int | None) -> int | None:
+    return casts.token(ability) if isinstance(ability, str) else ability
+
+
+def _areas(r: _Reader) -> None:
+    """Each area without an ability gets the one whose modifier it carried when it appeared; the others are dropped."""
+    by_index: dict[int, list[WorldObject]] = {}
+    for o in r.objects:
+        if o.ability is None:
+            by_index.setdefault(o.index, []).append(o)
+    for tick, caster, ability, carrier in r.hits:
+        for o in by_index.get(carrier, ()):
+            if o.ability is None and 0 <= tick - o.born + 2 <= 4:
+                o.ability, o.owner = ability, caster
+    r.objects = [o for o in r.objects if o.ability is not None]
+
+
+def _pair_casts(r: _Reader, origin: float) -> None:
+    """Where the ability itself names neither: a cast's target from the first unit it reached (a hero before others),
+    its place from the first object it made (an area or a placed thing before where a projectile ended)."""
+    _areas(r)
+    window = int(casts.PAIR_SECONDS * TICK_RATE)
+    cast_of: dict[tuple[int, int], list[Event]] = {}
+    for e in r.events:
+        if e.event == "ability":
+            cast_of.setdefault((e.slot, casts.token(e.text)), []).append(e)
+    hits: dict[tuple[int, int], list[tuple]] = {}
+    for h in r.hits:
+        key = (h[1], h[2])
+        if key in cast_of and h[3] != h[1] and (h[3] in r.life or h[3] in r.unit_names):
+            hits.setdefault(key, []).append(h)
+    made: dict[tuple[int, int], list[tuple]] = {}
+    for o in r.objects:
+        key = (o.owner, _number(r, o.ability))
+        if key in cast_of and o.rows:
+            made.setdefault(key, []).append((o.born, o))
+    for key, events in cast_of.items():
+        times = sorted({e.tick for e in events})
+        own = sorted(hits.get(key, []), key=lambda h: h[0])
+        first = casts.pair(times, own, window)
+        first.update(casts.pair(times, [h for h in own if h[3] in r.life], window))
+        things = sorted(made.get(key, []), key=lambda m: m[0])
+        place = casts.pair(times, things, window)
+        place.update(casts.pair(times, [m for m in things if m[1].still], window))
+        for e in events:
+            if not e.target and e.tick in first:
+                e.target, e.target_from = f"#{first[e.tick][3]}", "paired"
+            if e.to is None and e.tick in place:
+                _, x, y, z = place[e.tick][1].rows[-1]
+                e.to, e.to_from = (x - origin, y - origin, z - origin), "paired"
+
+
+def _named_targets(r: _Reader, rep: Replay, pawn_slot: dict[int, int]) -> None:
+    """Targets by entity index (`#<index>`) -> the player's name, or the unit as the units table calls it."""
+    for e in rep.events:
+        if not e.target:
+            continue
+        idx = int(e.target[1:])
+        name = rep_player(rep, pawn_slot[idx]).get("name", "") if idx in pawn_slot else ""
+        if not name:
+            was = [c for t, c in r.unit_names.get(idx, []) if t <= e.tick + casts.PAIR_SECONDS * TICK_RATE]
+            name = f"{OBJECTIVES.get(was[-1], _unit_name(was[-1]))} #{idx}" if was else ""
+        e.target = name
+        if not name:
+            e.target_from = ""
+
+
+def _object_rows(r: _Reader, rep: Replay, pawn_slot: dict[int, int], at: Callable[[int], float], origin: float) -> None:
+    for o in r.objects:
+        slot = pawn_slot.get(o.owner, -1) if o.owner is not None else -1
+        name = r.name_of.get(o.ability, "") if isinstance(o.ability, int) else o.ability
+        if slot < 0 or not name:
+            continue  # a tower's or a creep's
+        kind = ability_kind(name, 0)
+        for tick, x, y, z in o.rows:
+            rep.events.append(Event(tick, at(tick), "ability_object", slot, x - origin, y - origin, z - origin, other=kind,
+                                    value=float(o.index), text=name))
+        if o.gone is not None:
+            _, x, y, z = o.rows[-1]
+            rep.events.append(Event(o.gone, at(o.gone), "ability_object_end", slot, x - origin, y - origin, z - origin,
+                                    other=kind, value=float(o.index), text=name))
+
+
+def _status_rows(r: _Reader, rep: Replay, pawn_slot: dict[int, int], at: Callable[[int], float],
+                 tables: list[tuple[str, dict[str, int], bool]]) -> None:
+    """`status` and `status_end` rows from the state bits, when the demo bears out one of `tables`."""
+    use, rep.states = casts.state_bits(r.seen_states, tables)
+    before: dict[int, int] = {}
+    for tick, pawn, mask in r.mask_rows:
+        slot = pawn_slot.get(pawn, -1)
+        changed = mask ^ before.get(pawn, 0)
+        before[pawn] = mask
+        if slot < 0:
+            continue
+        for bit, word in use.items():
+            if changed >> bit & 1:
+                rep.events.append(Event(tick, at(tick), "status" if mask >> bit & 1 else "status_end", slot, text=word))
 
 
 def brief(events: list[Event]) -> None:
@@ -821,13 +1198,15 @@ HINTS = {
         "x": "x", "y": "y", "z": "z", "time": "time", "timeUnit": "seconds",
         "personId": "player", "teamId": "team", "sessionId": "life",
         "lookMode": "vector", "dirX": "dirX", "dirY": "dirY", "dirZ": "dirZ",
-        "extra": ["event", "hero", "figure", "other", "health", "level", "match", "value", "text", "souls",
+        "extra": ["event", "hero", "figure", "other", "health", "level", "match", "value", "text", "souls", "target",
                   "crouch", "airborne"],
     },
 }  # fmt: skip
 
+#: What a cast was aimed at and whom it hit, and where each is from.
+AIM_COLUMNS = ("target", "targetFrom", "toX", "toY", "toZ", "toFrom")
 COLUMNS = ("time", "tick", "event", "slot", "player", "figure", "hero", "team", "life", "x", "y", "z", "health",
-           "maxHealth", "level", "other", "value", "text", "dirX", "dirY", "dirZ", *STATE_COLUMNS)
+           "maxHealth", "level", "other", "value", "text", "dirX", "dirY", "dirZ", *AIM_COLUMNS, *STATE_COLUMNS)
 
 
 def place(rep: Replay) -> None:
@@ -862,7 +1241,7 @@ def table(rep: Replay) -> Any:
     rows: dict[str, list[Any]] = {k: [] for k in COLUMNS}
 
     def add(tick: int, t: float, event: str, slot: int, x: float, y: float, z: float, hp: Any, mhp: Any, lvl: Any,
-            other: str, value: Any, text: str, d: tuple, state: dict[str, Any]) -> None:
+            other: str, value: Any, text: str, d: tuple, state: dict[str, Any], aim: Event | None = None) -> None:
         p = by_slot.get(slot, {})
         life = 1 + bisect.bisect_left(deaths.get(slot, []), tick)
         for k, v in (("time", t), ("tick", tick), ("event", event), ("slot", slot), ("player", p.get("name", "")),
@@ -870,6 +1249,9 @@ def table(rep: Replay) -> Any:
                      ("life", life), ("x", x), ("y", y), ("z", z), ("health", hp), ("maxHealth", mhp), ("level", lvl),
                      ("other", other), ("value", value), ("text", text), ("dirX", d[0]), ("dirY", d[1]),
                      ("dirZ", d[2])):
+            rows[k].append(v)
+        to = aim.to if aim is not None and aim.to is not None else (None, None, None)
+        for k, v in zip(AIM_COLUMNS, (aim.target, aim.target_from, *to, aim.to_from) if aim is not None else ("", "", *to, "")):
             rows[k].append(v)
         for k in STATE_COLUMNS:
             v = state.get(k)
@@ -882,7 +1264,7 @@ def table(rep: Replay) -> Any:
         if e.x is None or e.y is None or e.slot < 0 and e.event not in ("objective_kill", "mid_boss_spawn", "patron_phase"):
             continue
         add(e.tick, e.time, e.event, e.slot, e.x, e.y, 0.0 if e.z is None else e.z, None, None, None, e.other, e.value,
-            e.text, e.dir or (None, None, None), {})
+            e.text, e.dir or (None, None, None), {}, e)
     n = len(rows["time"])
     order = np.lexsort((np.array(rows["slot"], dtype=np.int64),
                         np.array([0 if ev == "position" else 1 for ev in rows["event"]], dtype=np.int64),
@@ -925,6 +1307,7 @@ def table(rep: Replay) -> Any:
         "dirX": floats("dirX", pa.float32()),
         "dirY": floats("dirY", pa.float32()),
         "dirZ": floats("dirZ", pa.float32()),
+        **{k: floats(k, pa.float32()) if k.startswith("to") and k != "toFrom" else text(k) for k in AIM_COLUMNS},
         **{k: floats(k, pa.float32()) for k in STATE_COLUMNS},
     }
     hints = dict(HINTS, hz=rep.hz, map=rep.info.get("map", "dl_midtown"))
@@ -997,6 +1380,8 @@ def summary(rep: Replay) -> dict[str, Any]:
         check["completeness"] = c
     if rep.cross_check:
         check["crossCheck"] = rep.cross_check
+    if rep.states:
+        check["states"] = rep.states
     return {
         "format": "heat3d-deadlock-match",
         "version": 1,
@@ -1042,6 +1427,6 @@ def write(rep: Replay, folder: str | Path) -> tuple[Path, Path]:
 
 
 def convert(path: str | Path, folder: str | Path, hz: float = HZ, keep: bool = True,
-            say: Callable[[str], None] = lambda _: None) -> tuple[Path, Path]:
+            say: Callable[[str], None] = lambda _: None, game: str | None = None) -> tuple[Path, Path]:
     """One demo into `folder`: read, with everything else it holds kept beside (`keep.py`), then written."""
-    return write(read(path, hz, keep=folder if keep else None, say=say), folder)
+    return write(read(path, hz, keep=folder if keep else None, say=say, game=game), folder)

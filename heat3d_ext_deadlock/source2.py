@@ -3,7 +3,7 @@ Deadlock demos through gem's Source 2 reader.
 
 gem (github.com/whanyu1212/gem-dota, MIT, pure Python) reads Dota 2 replays;
 the container, the string tables, the send tables and the entity stream are
-Source 2's own and the same in Deadlock. Five things differ, and are set right
+Source 2's own and the same in Deadlock. Six things differ, and are set right
 here before a parse (`apply`, once; nothing outside this tool is changed):
 
 - The build. gem takes the build from the server's game folder
@@ -14,6 +14,8 @@ here before a parse (`apply`, once; nothing outside this tool is changed):
   as the other Source 2 readers (haste, demoparser) read them.
 - Hero ids (`HeroID_t`): unsigned in Deadlock (signed, zigzag, in Dota),
   so Abrams (6) would read as 3.
+- Ability slots (`EAbilitySlots_t`): signed (zigzag, -1 for none); read
+  unsigned, the third ability (slot 2) would be slot 4.
 - A lone `char`: a number (a varint), not the start of a string, when it is
   not an array (`char[N]` stays text).
 - Lists of vectors, transforms or floats (`CNetworkUtlVectorBase< Vector >`):
@@ -53,6 +55,7 @@ def apply() -> None:
 
     tr.default_decoder = sc.unsigned64_decoder
     tr._FIELD_TYPE_DECODERS["HeroID_t"] = sc.unsigned_decoder
+    tr._FIELD_TYPE_DECODERS["EAbilitySlots_t"] = sc.signed_decoder
     tr._FIELD_TYPE_DECODERS.pop("GameTime_t", None)
     tr._FIELD_TYPE_FACTORIES["GameTime_t"] = tr._float_factory
     original = m.Field.set_model

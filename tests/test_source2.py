@@ -94,3 +94,12 @@ def test_game_messages_go_to_callbacks():
     p.game_messages.append(lambda tick, number, payload: got.append((tick, number, payload)))
     p._dispatch_inner(319, b"\x08\x01")
     assert got == [(77, 319, b"\x08\x01")]
+
+
+def test_ability_slot_is_signed():
+    # The third ability is slot 2, sent zigzag as 4; -1 is none.
+    from gem.schema.sendtable import models as m
+
+    f = _field("EAbilitySlots_t", m.FieldType("EAbilitySlots_t"), m.FIELD_MODEL_SIMPLE)
+    assert f.decoder(_reader(bytes([4]))) == 2
+    assert f.decoder(_reader(bytes([1]))) == -1

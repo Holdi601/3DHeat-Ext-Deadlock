@@ -4,6 +4,7 @@ heat3d-deadlock level [map] -o <file>      the map as a 3DHeat level (.glb): gro
 heat3d-deadlock layouts [map] -o <file>    objectives and spawns of both teams as <map>.layouts.json
 heat3d-deadlock convert [DEMO|FOLDER] -o OUT  each demo as 3DHeat tables in OUT
 heat3d-deadlock models [-o OUT]            heroes and troopers with their animations as a local model pack
+heat3d-deadlock catalog [-o OUT]           heroes, abilities and items with their names and numbers as catalog.json
 
 Exit status: 0 done, 1 failed, 2 nothing to read (no Deadlock install, no such
 map, no Source2Viewer CLI, no demo, gem-dota not installed).
@@ -128,7 +129,7 @@ def cmd_convert(args) -> int:
             unread += 1
             continue
         try:
-            data, doc = replay.convert(path, args.out, args.hz, keep=not args.no_sidecars, say=say)
+            data, doc = replay.convert(path, args.out, args.hz, keep=not args.no_sidecars, say=say, game=args.game)
         except ImportError as e:
             say(f"{e}: install the tool with its dependencies (pip install .)")
             return 2
@@ -163,6 +164,27 @@ def cmd_models(args) -> int:
     if r["failed"]:
         say(f"not made: {', '.join(r['failed'])}")
     return 0 if r["units"] else 1
+
+
+def cmd_catalog(args) -> int:
+    from . import catalog
+
+    try:
+        folder = install.game_folder(args.game)
+        tool = install.find_source2viewer(args.source2viewer)
+    except FileNotFoundError as e:
+        say(str(e))
+        return 2
+    home = os.environ.get("HEAT3D_LEVELS")
+    out = Path(args.out) if args.out else Path(home, "deadlock", "catalog.json") if home else Path("catalog.json")
+    try:
+        doc = catalog.write_catalog(folder, tool, out, source=f"{PROG} {__version__}")
+    except (OSError, RuntimeError, ValueError) as e:
+        say(str(e))
+        return 1
+    kinds = [i["kind"] for i in doc["items"]]
+    print(f"{out}: {kinds.count('hero')} heroes, {kinds.count('ability')} abilities, {kinds.count('item')} items")
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -221,6 +243,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--fps", type=float, default=15, help="keys per second of the animation clips (default 15)")
     where(p)
     p.set_defaults(run=cmd_models)
+
+    p = sub.add_parser("catalog", help="heroes, abilities and items with their names, radii, ranges and times")
+    p.add_argument("-o", "--out", help="the file to write (default $HEAT3D_LEVELS/deadlock/catalog.json, else ./catalog.json)")
+    where(p)
+    p.set_defaults(run=cmd_catalog)
 
     args = ap.parse_args(argv)
     return args.run(args)

@@ -32,6 +32,31 @@ def picture(entry: dict) -> str:
     return m.group(1).lower() if m else ""
 
 
+def states(entry) -> list[str]:
+    """What the ability's modifiers tell the animation graph the hero is in while they are on him (`hero_state`)."""
+    out = []
+    if isinstance(entry, dict):
+        told = entry.get("m_AG2HeroState")
+        if isinstance(told, dict) and text(told, "m_strParamName"):
+            out.append(told["m_strParamName"])
+        for v in entry.values():
+            out += states(v)
+    elif isinstance(entry, list):
+        for v in entry:
+            out += states(v)
+    return list(dict.fromkeys(out))
+
+
+def cast_point(entry: dict) -> float | None:
+    """Seconds from the beginning of the cast until the ability goes off, as the scripts say it."""
+    delay = (entry.get("m_mapAbilityProperties") or {}).get("AbilityCastDelay")
+    try:
+        v = float(delay["m_strValue"]) if isinstance(delay, dict) else 0.0
+    except (KeyError, TypeError, ValueError):
+        return None
+    return v if v > 0 else None
+
+
 def abilities(hero: dict, shared: dict) -> dict[str, dict]:
     """The hero's own abilities and gun by id: slot, the names of the actions the game plays, picture."""
     out = {}
@@ -40,7 +65,8 @@ def abilities(hero: dict, shared: dict) -> dict[str, dict]:
         aid = bound.get(slot) if isinstance(bound, dict) else None
         entry = shared.get(aid) if isinstance(aid, str) else None
         if isinstance(entry, dict):
-            out[aid] = {"slot": slot, "icon": picture(entry),
+            out[aid] = {"slot": slot, "icon": picture(entry), "source": text(entry, "m_strAG2SourceName") or aid,
+                        "states": states(entry), "castPoint": cast_point(entry),
                         "actions": {what: text(entry, key) for key, what in ACTIONS.items() if text(entry, key)}}
     return out
 

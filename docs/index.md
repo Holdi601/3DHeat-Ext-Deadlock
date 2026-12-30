@@ -69,6 +69,7 @@ When a new release is out, the tool says so when it starts and offers to update 
 | [Building a level: level](level.md) | the map as a level: options, parts, how it was checked |
 | [Objectives and spawns: layouts](layouts.md) | the layout file beside the level |
 | [Converting demos: convert](convert.md) | demos as tables: options, every file and event, how it was checked |
+| [Abilities and items: catalog](catalog.md) | names, ranges, radii and times from the game's scripts |
 | [The program: status, extract, info](program.md) | the standalone program's own commands, for the window and scripts |
 | [Command reference](cli-reference.md) | every option, generated from the code |
 | [Terms and licence](terms.md) | the game's files, Source2Viewer's and gem-dota's licences |

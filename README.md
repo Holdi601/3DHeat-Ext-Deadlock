@@ -102,6 +102,7 @@ update itself (`python -m heat3d_ext_deadlock.update` does the same).
 | `layouts [MAP] -o FILE-or-FOLDER` | objectives and spawns of both teams as `<map>.layouts.json` |
 | `convert [DEMO or FOLDER ...] -o OUT` | each demo as tables in `OUT`; without a demo, every one in the replays folder |
 | `models [-o FOLDER]` | heroes and troopers with their animations as a local model pack ([details](docs/models.md)) |
+| `catalog [-o FILE.json]` | heroes, abilities and items with their names, ranges, radii and times ([details](docs/catalog.md)) |
 
 | Option | Does |
 |---|---|
@@ -176,7 +177,10 @@ What the converter reads from a demo, and what it does not:
 | Deaths and respawns | yes | the heroes' life state |
 | Kills and assists | yes | the game's kill message where the demo has one, else the hero damage in the 15 s before |
 | Objectives (Guardians to Patron, Shrines, Mid-Boss) | yes | the objective entities falling; the game's boss kill message for the killer |
-| Abilities and active items | yes | the ability entities' cast times |
+| Abilities and active items | yes | the ability entities' cast times; begin, going off, breaking off and channel |
+| Where and at whom an ability went | where known | recorded for a few, else the first hit or object that followed |
+| What abilities put into the world | yes | the projectile, area and object entities, by the ability that made them |
+| Stuns, slows and other states | yes, when proven | the heroes' state bits, checked against the demo itself |
 | Shots | yes | the game's bullet messages |
 | Souls, items, upgrades, chat, pings, map lines | yes | the game's own messages |
 | Other units | yes | once a second |

@@ -1,6 +1,6 @@
 """Which animation file belongs to which state, from made-up file names."""
 
-from heat3d_ext_deadlock import moves
+from heat3d_ext_deadlock import animgraph, moves
 
 ENTRIES = ["m/a/clips/weapon_run_n.vnmclip_c", "m/a/clips/weapon_run_n.vnmclip+non_additive.vnmclip_c", "m/a/a.vmdl_c",
            "m/a/clips/out_of_combat_run_n.vnmclip_c", "m/a/clips/burst_casting.vnmclip_c", "m/b/clips/slide_loop.vnmclip_c"]
@@ -75,3 +75,19 @@ def test_a_signature_ability_without_its_own_casts_as_the_hero_does():
     })
     assert got["cast:ability_sleep_dagger"] == ("own", False) and got["cast:ability_fire"] == ("generic", False)
     assert got["cast:ability_napalm"] == ("named", False) and "cast:citadel_ability_sprint" not in got
+
+
+def test_what_the_graph_plays_goes_before_what_names_suggest(monkeypatch):
+    P = animgraph.Playing
+    played = {"src": {"cast": P("m/a/burst_real.vnmclip", False, "upper"), "end": P("m/a/not_there.vnmclip", False)}, "smoke": {}}
+    monkeypatch.setattr(animgraph, "ability_clips", lambda player, source, actions, states: played[source])
+    monkeypatch.setattr(animgraph, "under", lambda player, **k: [P("m/a/down.vnmclip", True)])
+    found = {"run": ("m/a/run.vnmclip_c", True), "cast:burst": ("m/a/cast_start.vnmclip_c", False),
+             "channel:burst": ("m/a/guess.vnmclip_c", True), "cast:smoke": ("m/a/cast_start.vnmclip_c", False)}
+    got, masks, came = moves.from_graph(found, {
+        "burst": {"slot": "ESlot_Signature_1", "source": "src"}, "smoke": {"slot": "ESlot_Signature_2"}, "gun": {"slot": "ESlot_Weapon_Primary"},
+    }, None, {"m/a/burst_real.vnmclip_c", "m/a/down.vnmclip_c"})
+    assert got == {"run": ("m/a/run.vnmclip_c", True), "cast:burst": ("m/a/burst_real.vnmclip_c", False),
+                   "cast:smoke": ("m/a/cast_start.vnmclip_c", False), "stun": ("m/a/down.vnmclip_c", True)}
+    assert masks == {"cast:burst": "upper"}
+    assert came == {"run": "name", "cast:burst": "action", "cast:smoke": "generic", "stun": "action"}

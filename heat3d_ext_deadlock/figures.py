@@ -3,12 +3,14 @@ Deadlock's heroes and lane troopers from your own install, as a local model pack
 
 Who is built comes from the game's scripts (`roster.py`); each model is exported by Source2Viewer's CLI to glTF with
 its materials, its coarser levels of detail come from the decompiled mesh files (`figure_parts.py`). Deadlock keeps
-each animation in a file of its own (`moves.py`, `nmclip.py`): the figure stands in the first frame of its idle, its
+each animation in a file of its own (`moves.py`, `nmclip.py`), and which one an ability plays in the hero's animation
+graph (`animgraph.py`): the figure stands in the first frame of its idle, its
 joints and every clip go into the pack as the Dota tool writes them (`skeleton.py`). The pack is for this machine only.
 """
 
 from __future__ import annotations
 
+import re
 import tempfile
 from pathlib import Path
 from typing import Callable
@@ -16,7 +18,7 @@ from typing import Callable
 import numpy as np
 
 from . import figure_parts as fp
-from . import glb, modelpack, moves, nmclip, portrait, roster, s2tex, skeleton, vmdl
+from . import animgraph, glb, modelpack, moves, nmclip, portrait, roster, s2tex, skeleton, vmdl
 from .install import game_build
 from .vpk import Vpk
 
@@ -105,6 +107,27 @@ def clip_sources(tool: Path, pak: Path, files: list[str], out: Path) -> dict[str
     return got
 
 
+#: The heroes' animation graphs, and the skeleton file a decompiled model names.
+GRAPHS = "animgraphs/animgraph2/hero/"
+SKELETON = re.compile(r'"([^"]+\.vnmskel)"')
+
+
+def graphs(tool: Path, pak: Path, out: Path) -> Callable[[str], "animgraph.Graph | None"]:
+    """The heroes' animation graphs, written out by Source2Viewer."""
+    fp._run([str(tool), "-i", str(pak), "-d", "-f", GRAPHS, "-e", "vnmgraph_c", "-o", str(out)])
+    return animgraph.loader(out)
+
+
+def body_parts(tool: Path, pak: Path, model_text: str, out: Path) -> dict[str, set[str]]:
+    """The parts of the body the hero's animation layers move, by name: the bones of each."""
+    m = SKELETON.search(model_text)
+    if not m:
+        return {}
+    fp._run([str(tool), "-i", str(pak), "-d", "-f", m.group(1) + "_c", "-o", str(out)])
+    f = out / m.group(1)
+    return animgraph.masks(f.read_text("utf-8", "replace")) if f.is_file() else {}
+
+
 def export(tool: Path, pak: Path, models: list[str], out: Path) -> None:
     """Source2Viewer exporting `models` (their finest level, with materials; no animations: those are files of their
     own) to `out` as .glb."""
@@ -132,6 +155,7 @@ def write_pack(citadel: Path, tool: Path, out_dir: Path, *, source: str, only: l
     build = game_build(citadel)
     entries = list(Vpk(pak).entries)
     clip_files = moves.files(entries)
+    every_file = set(entries)
     with tempfile.TemporaryDirectory(dir=work) as tmp:
         tmp = Path(tmp)
         hero_file, unit_file, ability_file = read_scripts(tool, pak, tmp / "s")
@@ -142,6 +166,7 @@ def write_pack(citadel: Path, tool: Path, out_dir: Path, *, source: str, only: l
         say(f"reading {len(models)} models for {len(wanted)} heroes and troopers")
         infos = fp.decompile(tool, pak, models, tmp / "d")
         export(tool, pak, models, tmp / "m")
+        load = graphs(tool, pak, tmp / "g") if any(w["kind"] == "hero" for w in wanted) else None
         images = s2tex.Images(tmp / "m", s2tex.MODEL_SIDE, s2tex.MODEL_SURFACE_SIDE)
         units: dict[str, dict] = {}
         failed: list[str] = []
@@ -155,6 +180,17 @@ def write_pack(citadel: Path, tool: Path, out_dir: Path, *, source: str, only: l
                 return
             doc, blob = glb.read(gl)
             plan = moves.plan(clip_files.get(moves.folder_of(w["model"], w["aliases"][0], clip_files), {}), w["abilities"])
+            masks: dict[str, str] = {}
+            came = {name: moves.came_from(name, f) for name, (f, _) in plan.items()}
+            parts_of: dict[str, set[str]] = {}
+            told = tmp / "d" / w["model"]
+            model_text = told.read_text("utf-8", "replace") if w["kind"] == "hero" and told.is_file() else ""
+            graph = animgraph.graph_of(model_text)
+            if load is not None and graph and load(graph) is not None:
+                plan, masks, came = moves.from_graph(plan, w["abilities"], animgraph.Player(graph, load), every_file)
+                parts_of = body_parts(tool, pak, model_text, tmp / "b") if masks else {}
+            elif w["kind"] == "hero":
+                say(f"  {w['id']}: no animation graph read, its abilities' clips are found by name")
             dmx_of = clip_sources(tool, pak, sorted({f for f, _ in plan.values()}), tmp / "c")
             rest = rest_of(doc)
             read: dict[str, nmclip.Clip] = {}
@@ -204,11 +240,20 @@ def write_pack(citadel: Path, tool: Path, out_dir: Path, *, source: str, only: l
                                          aliases=w["aliases"], type_word=w["kind"], source_key=key, model=w["model"],
                                          modelScale=w["scale"], joints=len(skin.kept))
             clips = {name: sampled(c, body, sk, of, fps, plan[name][1]) for name, c in read.items()}
+            for name, clip in clips.items():
+                bones = parts_of.get(masks.get(name, ""))
+                if bones:
+                    clip.only = {of[node[b]] for b in bones if node.get(b, -1) in of} or None
+                if name.startswith("cast:"):  # it goes off so long after the cast began
+                    clip.event_at = w["abilities"].get(name[5:], {}).get("castPoint")
             if "death" in clips:
                 clips["death"].end, clips["death"].away = skeleton.ending(sk, skin, clips["death"])
             if clips:
                 skeleton.write_clips(out_dir / f"{w['id']}.clips.glb", sk, skin.kept, clips, source)
                 entry["clips"] = skeleton.clips_entry(f"{w['id']}.clips.glb", clips, fps)
+                for name, e in entry["clips"]["names"].items():
+                    e["from"] = came.get(name, "name")
+                    e["clip"] = plan[name][0].rsplit("/", 1)[-1].split(".")[0]
             bare = [] if painter is None else sorted({k.name for k in painter.looks if k.image is None and k.kind != "glass"})
             if bare or painter is None:
                 flat.append(f"{w['id']} ({', '.join(bare) or 'all'})")

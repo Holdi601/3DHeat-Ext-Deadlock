@@ -40,3 +40,12 @@ def test_troopers_of_both_teams():
     assert got["deadlock-trooper-normal-amber"]["model"] == "models/ta.vmdl"
     assert got["deadlock-trooper-normal-sapphire"]["model"] == "models/t.vmdl"  # no model of its own: the common one
     assert got["deadlock-trooper-normal-amber"]["scale"] == 1.5
+
+
+def test_what_the_animation_graph_and_the_cast_are_told():
+    entry = {"m_strAG2SourceName": "burst_source", "m_mapAbilityProperties": {"AbilityCastDelay": {"m_strValue": "0.4"}},
+             "m_mod": {"m_AG2HeroState": {"m_strParamName": "bursting"}, "list": [{"m_AG2HeroState": {"m_strParamName": "bursting"}}]}}
+    a = roster.collect(HEROES, {}, {**ABILITIES, "burst": entry})[0]["abilities"]
+    assert (a["burst"]["source"], a["burst"]["states"], a["burst"]["castPoint"]) == ("burst_source", ["bursting"], 0.4)
+    assert (a["gun"]["source"], a["gun"]["states"], a["gun"]["castPoint"]) == ("gun", [], None)
+    assert roster.cast_point({"m_mapAbilityProperties": {"AbilityCastDelay": {"m_strValue": "0"}}}) is None

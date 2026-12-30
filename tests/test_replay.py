@@ -2,6 +2,7 @@
 
 import json
 import math
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -9,6 +10,7 @@ import pytest
 pa = pytest.importorskip("pyarrow")
 pq = pytest.importorskip("pyarrow.parquet")
 
+from heat3d_ext_deadlock import casts  # noqa: E402
 from heat3d_ext_deadlock import replay as r  # noqa: E402
 from heat3d_ext_deadlock.replay import Event  # noqa: E402
 
@@ -85,6 +87,9 @@ def _reader():
     rd.game_over_tick = 1100
     rd.rejuv = {2: 0, 3: 1}
     rd.messages = 7
+    rd.hits, rd.objects, rd.mask_rows, rd.unit_names = [], [], [], {}
+    rd.seen_states = Counter()
+    rd.name_of = {casts.token(n): n for n in ("ability_flask", "ability_wall")}
     return rd
 
 
@@ -204,3 +209,131 @@ def test_cross_check_stops_at_the_end_of_the_game():
     rep.events.append(late)
     assert r._cross_check(rep, 5000)["deathsMatch"] == "2/2"
     assert r._cross_check(rep)["deathsMatch"] == "1/2"
+
+
+# ---------------------------------------------------------------- casts, objects, states
+
+
+class _Entity(dict):
+    def __init__(self, index, cname="CCitadelBaseAbility", **fields):
+        super().__init__(fields)
+        self.index, self.cname = index, cname
+
+    def get_index(self):
+        return self.index
+
+    def get_class_name(self):
+        return self.cname
+
+
+def _live():
+    """A reader mid-parse with one hero (pawn 20) and a clock that is the tick."""
+    rd = _reader()
+    rd.events = []
+    rd.p = type("P", (), {"tick": 1000, "string_tables": type("T", (), {"get_by_name": staticmethod(lambda n: None)})()})()
+    rd._now = lambda: rd.p.tick / 64
+    rd.casts, rd.ability_owner, rd.ability_names, rd.live, rd.sliding = {}, {}, {}, {}, {}
+    rd.pawns = {20: _Entity(20, r.PAWN, m_angEyeAngles=(0.0, 90.0, 0.0)), 21: _Entity(21, r.PAWN)}
+    rd.plan_unit = None
+    rd._pos = lambda e, plan: e.get("at")
+    return rd
+
+
+def _use(rd, tick, ability, **fields):
+    rd.p.tick = tick
+    ability.update(fields)
+    rd._ability(ability, 0x02)
+
+
+def test_a_cast_is_a_start_and_a_going_off_with_level_look_and_aim():
+    rd = _live()
+    a = _Entity(50, "ability_flask", m_hOwnerEntity=20, m_eAbilitySlot=2, m_flCastCompletedTime=0.0,
+                m_nUpgradeInfo=(1 << 16) + (1 << 17), m_vTargetPosition=(1.0, 2.0, 3.0), m_hTarget=21)
+    rd._ability(a, 0x01)
+    _use(rd, 1010, a, m_bInCastDelay=True)
+    _use(rd, 1020, a, m_bInCastDelay=False, m_flCastCompletedTime=16.0)
+    start, off = rd.events
+    assert (start.event, start.tick, off.event, off.tick) == ("cast_start", 1010, "ability", 1020)
+    assert off.other == "ability"  # slot 2 is a signature ability (it was read as slot 4 and called `other`)
+    assert off.value == 2.0 and off.dir == pytest.approx((0.0, 1.0, 0.0), abs=1e-9)
+    assert off.to == (1.0, 2.0, 3.0) and off.to_from == "recorded" and (off.target, off.target_from) == ("#21", "recorded")
+
+
+def test_a_broken_off_cast_and_a_channel():
+    rd = _live()
+    a = _Entity(50, "ability_flask", m_hOwnerEntity=20, m_eAbilitySlot=0, m_flCastCompletedTime=0.0)
+    rd._ability(a, 0x01)
+    _use(rd, 1010, a, m_bInCastDelay=True)
+    _use(rd, 1012, a, m_bInCastDelay=False)
+    _use(rd, 1100, a, m_bInCastDelay=True)
+    _use(rd, 1110, a, m_bInCastDelay=False, m_bChanneling=True)
+    _use(rd, 1174, a, m_bChanneling=False, m_flCastCompletedTime=18.0)
+    assert [e.event for e in rd.events] == ["cast_start", "cast_stop", "cast_start", "ability", "channel_end"]
+    assert rd.events[-1].value == 1.0  # seconds channelled
+
+
+def test_an_objects_rows_and_its_end_belong_to_the_caster():
+    rd = _live()
+    o = 32768.0
+    e = _Entity(90, "CCitadelProjectile", m_abilityID=casts.token("ability_flask"), m_hOwnerEntity=20, at=(o, o, o))
+    rd._object(e, 0x01)
+    e["at"] = (o + 100, o, o)
+    rd.p.tick = 1008
+    for obj in rd.live.values():
+        rd._moved(obj)
+        rd._moved(obj)  # it has not moved since: no second row
+    rd.p.tick = 1010
+    rd._object(e, 0x04)
+    rep = r.assemble(rd, Path("42.dem"), 8.0)
+    got = [(x.event, x.tick, x.slot, x.x, x.value, x.text) for x in rep.events if x.event.startswith("ability_object")]
+    assert got == [("ability_object", 1000, 0, 0.0, 90.0, "ability_flask"), ("ability_object", 1008, 0, 100.0, 90.0, "ability_flask"),
+                   ("ability_object_end", 1010, 0, 100.0, 90.0, "ability_flask")]
+
+
+def test_an_area_is_named_by_its_modifier_and_gives_the_cast_its_place():
+    rd = _live()
+    o = 32768.0
+    rd.events = [Event(1010, 0.0, "ability", 20, text="ability_wall")]
+    rd.p.tick = 1015
+    rd._object(_Entity(91, r.AREA_CLASS, at=(o + 7, o + 8, o)), 0x01)
+    rd._object(_Entity(92, r.AREA_CLASS, at=(o, o, o)), 0x01)  # nothing says whose: dropped
+    rd.hits = [(1015, 20, casts.token("ability_wall"), 91), (1030, 20, casts.token("ability_wall"), 21)]
+    rep = r.assemble(rd, Path("42.dem"), 8.0)
+    cast = next(e for e in rep.events if e.event == "ability")
+    assert cast.to == (7.0, 8.0, 0.0) and cast.to_from == "paired"
+    assert (cast.target, cast.target_from) == ("bravo", "paired")
+    assert [e.value for e in rep.events if e.event == "ability_object"] == [91.0]
+
+
+def test_status_rows_only_when_the_demo_bears_the_bits_out():
+    rd = _reader()
+    bits = {"USING_ZIPLINE": 5, "IN_SHOP": 3, "STUNNED": 2, "FEARED": 9}
+    line, shop = casts.FACTS.index("USING_ZIPLINE"), casts.FACTS.index("IN_SHOP")
+    rd.mask_rows = [(1010, 20, 1 << 2), (1030, 20, 0), (1040, 20, 1 << 9)]
+    rd.seen_states = Counter({(1 << 5, 1 << line): 100, (1 << 3, 1 << shop): 100, (0, 0): 100})
+    rep = r.assemble(rd, Path("42.dem"), 8.0, [("build x", bits, False)])
+    assert [(e.event, e.tick, e.text) for e in rep.events if "status" in e.event] == [
+        ("status", 1010, "stunned"), ("status_end", 1030, "stunned")]  # feared lies above what was proven
+    assert rep.states["passed"] and rep.states["notProven"] == ["feared"]
+    rd = _reader()
+    rd.mask_rows = [(1010, 20, 1 << 2)]
+    rd.seen_states = Counter({(1 << 6, 1 << line): 100, (1 << 3, 1 << shop): 100})  # the zip line's bit moved
+    rep = r.assemble(rd, Path("42.dem"), 8.0, [("build x", bits, False)])
+    assert not [e for e in rep.events if "status" in e.event] and rep.states["passed"] is False
+
+
+def test_the_table_carries_targets_and_places():
+    rd = _live()
+    rd.events = [Event(1010, 0.0, "ability", 20, text="ability_wall", to=(1.0, 2.0, 3.0), to_from="recorded",
+                       target="#21", target_from="recorded")]
+    row = next(x for x in r.table(r.assemble(rd, Path("42.dem"), 8.0)).to_pylist() if x["event"] == "ability")
+    assert (row["toX"], row["toY"], row["toZ"], row["toFrom"]) == (1.0, 2.0, 3.0, "recorded")
+    assert (row["target"], row["targetFrom"]) == ("bravo", "recorded")
+
+
+def test_a_melee_swing_that_hits_nothing_is_an_attack():
+    rd = _live()
+    rd.ability_names[60] = "ability_melee_x"
+    rd._swing(_Entity(60, m_hOwnerEntity=20, m_bUsingThisMelee=True, m_eCurrentAttackType=1), 0x02)
+    rd._swing(_Entity(60, m_hOwnerEntity=20, m_bUsingThisMelee=False), 0x02)
+    assert [(e.event, e.other, e.text) for e in rd.events] == [("attack", "light", "ability_melee_x")]
