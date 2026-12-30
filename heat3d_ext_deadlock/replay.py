@@ -964,6 +964,7 @@ def assemble(r: _Reader, path: Path, hz: float, tables: list[tuple[str, dict[str
         rep.units.append((tick, at(tick), idx, cname, OBJECTIVES.get(cname, _unit_name(cname)), team, rx - origin,
                           ry - origin, rz - origin, hp, mhp, yaw, pawn_slot.get(owner, -1) if owner is not None else -1))
     duration = rep.samples[-1].time if rep.samples else 0.0
+    rep.samples = without_waiting(rep.samples, rep.events)
     rep.info = {
         "map": "dl_midtown",
         "cellOrigin": origin,
@@ -1081,6 +1082,36 @@ def _status_rows(r: _Reader, rep: Replay, pawn_slot: dict[int, int], at: Callabl
         for bit, word in use.items():
             if changed >> bit & 1:
                 rep.events.append(Event(tick, at(tick), "status" if mask >> bit & 1 else "status_end", slot, text=word))
+
+
+#: A dead hero this far (world units, about 20 m) from where they died is no body any more.
+WAITING_UNITS = 800.0
+
+
+def without_waiting(samples: list[Sample], events: list[Event]) -> list[Sample]:
+    """The samples but those of a dead hero moved to the base: four seconds after a death the game takes the body away
+    and keeps the hero, dead, at the base until they are back. Shown there they lay in the middle of their base."""
+    spans: dict[int, list[list[float]]] = {}
+    for e in events:
+        if e.event == "death":
+            spans.setdefault(e.slot, []).append([e.tick, math.inf])
+        elif e.event == "respawn" and spans.get(e.slot):
+            spans[e.slot][-1][1] = min(spans[e.slot][-1][1], e.tick)
+    at: dict[int, int] = {}
+    fell: dict[tuple[int, int], tuple[float, float]] = {}
+    out = []
+    for s in samples:
+        own = spans.get(s.slot, [])
+        i = at.get(s.slot, 0)
+        while i < len(own) and s.tick >= own[i][1]:
+            i += 1
+        at[s.slot] = i
+        if i < len(own) and s.tick >= own[i][0]:
+            x, y = fell.setdefault((s.slot, i), (s.x, s.y))
+            if math.hypot(s.x - x, s.y - y) > WAITING_UNITS:
+                continue
+        out.append(s)
+    return out
 
 
 def brief(events: list[Event]) -> None:
@@ -1264,7 +1295,8 @@ COLUMNS = ("time", "tick", "event", "slot", "player", "figure", "hero", "team", 
 
 
 def place(rep: Replay) -> None:
-    """Each event without a position gets its player's then: the last sample at or before it, else the first after."""
+    """Each event without a position gets its player's then: the last sample at or before it, else the first after. One
+    who is back stands where the first sample from then on has them, not where they died."""
     by_slot: dict[int, list[Sample]] = {}
     for s in rep.samples:
         by_slot.setdefault(s.slot, []).append(s)
@@ -1275,6 +1307,8 @@ def place(rep: Replay) -> None:
             continue
         i = bisect.bisect_right(ticks[e.slot], e.tick)
         s = track[i - 1] if i > 0 else track[0]
+        if e.event == "respawn" and s.tick < e.tick and i < len(track):
+            s = track[i]
         if e.x is None or e.y is None:
             e.x, e.y, e.z = s.x, s.y, s.z
         elif e.z is None:

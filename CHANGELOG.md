@@ -9,6 +9,8 @@
 - Buffs and debuffs: every effect on every unit in `<match>.effects.parquet` (which ability or item it is from, who
   caused it, how long, how many stacked), and what others put on a hero, or what runs out by itself, as `modifier` and
   `modifier_end` rows in the table.
+- A dead hero has no positions once the game has taken the body away (four seconds after the death): it keeps them, dead,
+  at their base until they are back, and they were shown lying there.
 - Who won is on every row: `won`, `matchWon`, `round`, `roundEndReason`.
 - `catalog`: a new command. Heroes, their abilities and the shop's items from the game's own scripts, with their
   English names, as `catalog.json`: cast range, cast time, channel, duration, cooldown, projectile speed, the shape of

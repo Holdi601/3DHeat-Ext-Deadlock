@@ -206,6 +206,27 @@ def test_brief_deaths_are_no_deaths():
     assert [e.event for e in ev] == ["vanish", "reappear", "death", "respawn", "death"]
 
 
+def test_the_dead_do_not_wait_at_their_base():
+    def at(tick, x, slot=1):
+        return r.Sample(tick, tick / 64, slot, x, 0.0, 0.0, 0, 500, 1, None)
+    # Dies at x 100, the body slides a little, lies four seconds, waits at the base (5000), is back there and walks on.
+    samples = [at(0, 90.0), at(64, 100.0), at(128, 160.0), at(320, 160.0), at(384, 5000.0), at(1600, 5000.0),
+               at(1664, 5000.0), at(1728, 5100.0), at(384, 5000.0, 2)]
+    ev = [Event(60, 0.0, "death", 1), Event(1660, 0.0, "respawn", 1)]
+    assert [(s.slot, s.tick) for s in r.without_waiting(samples, ev)] == [
+        (1, 0), (1, 64), (1, 128), (1, 320), (1, 1664), (1, 1728), (2, 384)]
+    # Never back before the end of the game: gone with the body.
+    assert [s.tick for s in r.without_waiting(samples[:6], ev[:1])] == [0, 64, 128, 320]
+
+
+def test_who_is_back_stands_where_they_came_back():
+    rep = r.Replay(match_id="1", hz=8.0)
+    rep.samples = [r.Sample(t, t / 64, 1, x, 0.0, 0.0, 1, 1, 1, None) for t, x in ((0, 100.0), (320, 160.0), (1664, 5000.0))]
+    rep.events = [Event(300, 0.0, "death", 1), Event(1660, 0.0, "respawn", 1), Event(1000, 0.0, "modifier", 1)]
+    r.place(rep)
+    assert [e.x for e in rep.events] == [100.0, 5000.0, 160.0]
+
+
 def test_cross_check_stops_at_the_end_of_the_game():
     rep = r.assemble(_reader(), Path("42.dem"), 8.0)
     late = Event(9000, 0.0, "death", 1)
