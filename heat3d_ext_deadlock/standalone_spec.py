@@ -172,7 +172,7 @@ SPEC = Spec(
         "replays", "Convert demos",
         [Input("src", "Folder with .dem demos", "folder", default=_replays),
          Input("out", "Where the matches go", "folder",
-               default=lambda levels: str(paths.data_dir() / "matches" / "deadlock"))],
+               default=lambda levels: str(paths.converted_dir("deadlock")))],
         lambda v, levels: [TOOL, "convert", v["src"], "-o", v["out"]],
         help="each demo becomes the tables of one match the viewer opens",
     )],

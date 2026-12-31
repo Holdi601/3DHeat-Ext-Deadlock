@@ -2,6 +2,16 @@
 
 ## 0.5.0 (unreleased)
 
+**On Windows, and you use this program on its own (without the 3DHeat app)? Please download this version once by hand.**
+Versions before this one close when they try to update themselves, and stay the old version.
+
+1. Close the program.
+2. Under **Assets** below, click the file that ends in `windows-x64.zip`.
+3. Unpack it into a new folder and start the program from there. Your settings stay; the old folder can go.
+
+You only do this once: from this version on, the program's own update works. Tools you installed in the 3DHeat app are
+updated by the app; there is nothing to do.
+
 - Every conversion checks itself: are all people of the replay there, inside the map, moving at a plausible speed,
   for the whole length, with their kills and the winner? The answer, `good` or `incomplete` with the reason, is in the
   table's footer (`heat3d_check`), in the match document (`selfCheck.check`) and on one `HEAT3D_CHECK` line per file
@@ -36,6 +46,10 @@
   steps: Full is the map as before, triangle for triangle. `level --no-lod-steps` keeps one mesh. The collision scene
   is unchanged; maps written before keep working (not outdated), `python -m heat3d_gamefiles lod-steps <map.glb>`
   gives them steps.
+- A check for new maps reads a game's item lists and hashes its big archives again only when the game or the tool changed,
+  and no longer holds the PC up while it runs.
+- Converted matches go to the 3DHeat library's own folder for the game by default, so they show up in the Library by
+  themselves. Matches converted before stay where they are.
 
 ## 0.4.0
 
