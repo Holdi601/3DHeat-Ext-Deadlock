@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6.0 (unreleased)
+
+- **The big street map comes out on more PCs.** Extracting it is faster and needs about a third of the memory it
+  needed before.
+
+### Details
+
+- `level`: only the vertices a piece of the world uses are read. A big map's pieces share buffers of 250,000 vertices
+  each, and every piece read them whole: 45 minutes on the street map, now minutes.
+- `level`: the exported world is let go once its triangles are taken, and thinned pieces take the place of the whole
+  ones one by one, so nothing of it is in memory twice.
+
 ## 0.5.0
 
 - **The map looks like the game's.** It has its textures and colours and stays smooth from far away. Extract the map
