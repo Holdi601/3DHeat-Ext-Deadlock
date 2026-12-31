@@ -728,8 +728,8 @@ def _srgb(linear: np.ndarray) -> np.ndarray:
 def prims(doc: dict, blob: bytes, scene: int | None = None):
     """Every triangle primitive of the scene, placed by its node's world transform."""
 
-    def acc(i):
-        a = glb._accessor(doc, blob, i)
+    def acc(i, rows=slice(None)):
+        a = glb._accessor(doc, blob, i)[rows]
         info = doc["accessors"][i]
         if info.get("normalized") and info["componentType"] in (5121, 5123):
             a = a.astype(np.float32) / (255.0 if info["componentType"] == 5121 else 65535.0)
@@ -745,19 +745,26 @@ def prims(doc: dict, blob: bytes, scene: int | None = None):
                 if p.get("mode", 4) != 4:
                     continue
                 at = p["attributes"]
-                pos = acc(at["POSITION"]).astype(np.float64)
-                tris = acc(p["indices"]).reshape(-1, 3).astype(np.int64) if "indices" in p else np.arange(len(pos)).reshape(-1, 3)
+                # Only the vertices the primitive uses: a big map's primitives share buffers of 250,000 vertices each
+                # (dl_midtown: 8,200 million read for 34 million triangles, 45 minutes).
+                if "indices" in p:
+                    used, inverse = np.unique(acc(p["indices"]).ravel(), return_inverse=True)
+                    tris = inverse.reshape(-1, 3).astype(np.int64)
+                else:
+                    used = np.arange(doc["accessors"][at["POSITION"]]["count"])
+                    tris = used.reshape(-1, 3)
+                pos = acc(at["POSITION"], used).astype(np.float64)
                 placed = pos @ world[:3, :3].T + world[:3, 3]
                 nrm = None
                 if "NORMAL" in at:
-                    nrm = acc(at["NORMAL"])[:, :3].astype(np.float64) @ normal_m.T
+                    nrm = acc(at["NORMAL"], used)[:, :3].astype(np.float64) @ normal_m.T
                     nrm /= np.maximum(np.linalg.norm(nrm, axis=1, keepdims=True), 1e-12)
-                uv = acc(at["TEXCOORD_0"])[:, :2].astype(np.float32) if "TEXCOORD_0" in at else None
+                uv = acc(at["TEXCOORD_0"], used)[:, :2].astype(np.float32) if "TEXCOORD_0" in at else None
                 col = None
                 if "COLOR_0" in at:
-                    c = acc(at["COLOR_0"]).astype(np.float32)
+                    c = acc(at["COLOR_0"], used).astype(np.float32)
                     col = _srgb(c[:, :3])  # glTF vertex colours are linear
-                extra = {k: acc(v) for k, v in at.items() if k.startswith("_TEXCOORD_")}
+                extra = {k: acc(v, used) for k, v in at.items() if k.startswith("_TEXCOORD_")}
                 yield Prim(node.get("name", ""), p.get("material"), placed, nrm, tris, uv, col, extra, mesh.get("name", ""), pi)
         for c in node.get("children", []):
             yield from walk(c, world)
@@ -977,7 +984,8 @@ def thin(pieces: dict, looks: dict, budget: int = LEVEL_BUDGET, stats: dict | No
     (an even pick of its separate pieces), solid props by quadric
     simplification with their texture coordinates and colours carried over
     from the nearest original triangle. A level within its budget is left as
-    it is.
+    it is. Works in `pieces` itself: a thinned piece takes the place of its
+    whole one at once, because both sets together are gigabytes.
     """
     total = sum(sum(len(t) for t in p.triangles) for p in pieces.values())
     if total <= budget:
@@ -993,9 +1001,11 @@ def thin(pieces: dict, looks: dict, budget: int = LEVEL_BUDGET, stats: dict | No
     if not big_total:
         return pieces
     ratio = max(0.1, (budget - (total - big_total)) / big_total)
-    out = dict(pieces)
-    for key, piece in big.items():
-        pos, tris, uv, col = piece.arrays()
+    out = pieces
+    for key in list(big):
+        pos, tris, uv, col = big.pop(key).arrays()
+        whole = Piece([pos], [tris], [uv], [col], len(pos))
+        out[key] = whole  # the same in one part each, until it is thinned
         own = size[(key[0], _untinted(key[1]))]
         want = max(int(len(tris) * THIN_MIN / 4 / own), int(len(tris) * ratio), min(len(tris), 16))
         look = looks[key[1]]

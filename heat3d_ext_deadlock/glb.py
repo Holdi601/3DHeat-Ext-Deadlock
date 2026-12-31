@@ -45,21 +45,24 @@ def read(path: str | Path) -> tuple[dict, bytes]:
 
 def _read_gltf(path: Path) -> tuple[dict, bytes]:
     doc = json.loads(path.read_text(encoding="utf-8"))
-    parts, starts, at = [], [], 0
+    files, starts, at = [], [], 0
     for buf in doc.get("buffers", []):
         uri = buf.get("uri", "")
         if uri.startswith("data:"):
             raise ValueError(f"{path}: embedded buffers are not read")
-        data = (path.parent / unquote(uri)).read_bytes()
-        pad = -len(data) % 8  # keep every buffer's start aligned for the arrays read from it
-        parts.append(data + b"\0" * pad)
+        files.append(path.parent / unquote(uri))
         starts.append(at)
-        at += len(data) + pad
+        size = files[-1].stat().st_size
+        at += size + -size % 8  # keep every buffer's start aligned for the arrays read from it
+    data = bytearray(at)  # read in place: joined from parts, a big world stood in memory twice
+    for file, start in zip(files, starts):
+        with open(file, "rb") as f:
+            f.readinto(memoryview(data)[start:start + file.stat().st_size])
     for view in doc.get("bufferViews", []):
         view["byteOffset"] = view.get("byteOffset", 0) + starts[view.get("buffer", 0)]
         view["buffer"] = 0
     doc["buffers"] = [{"byteLength": at}]
-    return doc, b"".join(parts)
+    return doc, data
 
 
 def _accessor(doc: dict, blob: bytes, index: int) -> np.ndarray:

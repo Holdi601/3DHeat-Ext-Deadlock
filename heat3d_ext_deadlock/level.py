@@ -345,10 +345,11 @@ def world_level(doc: dict, blob: bytes, images, clip: bool, stats: dict | None =
     from . import s2tex
 
     pieces, looks = s2tex.world_parts(doc, blob, images, GROUND, skip_node=SKY_NODE.search, stats=stats, tint=tint)
+    del doc, blob  # the export is gigabytes, and all that is drawn is in `pieces` now
     pieces = s2tex.thin(pieces, looks, stats=stats)
     out = []
-    for (cls, key), piece in sorted(pieces.items()):
-        pos, tris, uv, col = piece.arrays()
+    for cls, key in sorted(pieces):
+        pos, tris, uv, col = pieces.pop((cls, key)).arrays()
         game = to_game(np.asarray(pos, np.float64))
         if clip:
             tris = tris[in_play(game, tris)]
@@ -401,10 +402,11 @@ def export_map(
             images = s2tex.Images(wdir, s2tex.LEVEL_SIDE, s2tex.LEVEL_SURFACE_SIDE)
             tint = _world_tints(tool, vpk, tmp / "nodes")
             wstats: dict = {}
-            world = (world_level(wdoc, wblob, images, clip=stem.lower() in PLAY_AREA_MAPS, stats=wstats, tint=tint),
+            held = [wdoc, wblob]
+            del wdoc, wblob  # handed over: world_level lets go of them once they are read
+            world = (world_level(held.pop(0), held.pop(), images, clip=stem.lower() in PLAY_AREA_MAPS, stats=wstats, tint=tint),
                      images)
             say(f"tinted by the world nodes: {wstats.get('tinted', 0):,} triangles")
-            del wdoc, wblob
         entities = all_entities(read_lumps(tool, vpk, tmp))
         wanted = sorted({e.model for e in entities if e.model and e.classname in BUILDINGS})
         models: dict[str, tuple[np.ndarray, np.ndarray] | None] = {}
